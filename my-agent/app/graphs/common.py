@@ -1,0 +1,176 @@
+"""Shared runtime for every graph: skill injection, structured outputs with one
+corrective request, the capped tool loop, the per-visit budget and the trace.
+
+Graphs never write the record. They return structured outputs, and code in
+app/domain/ applies them.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, TypeVar
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from pydantic import BaseModel
+
+from app.broker import BrokerError
+from app.domain.budget import Budget, BudgetExhausted
+from app.fixture_model import ScriptError, purpose as script_purpose
+from app.tools.registry import ToolBox
+from app.tools.skills import read_skill
+from app.trace import Trace
+
+T = TypeVar("T", bound=BaseModel)
+MESSAGE_PREVIEW = 1500
+TOOL_LIMIT_NOTE = json.dumps({"error": "Tool call limit reached. Stop researching and work with what you have."})
+
+
+class AgentFailure(RuntimeError):
+    """A run failed honestly; prior work is kept and the learner is told."""
+
+
+@dataclass
+class Runtime:
+    trace: Trace
+    budget: Budget
+    model_for: Callable[[str], BaseChatModel]
+    today: Callable[[], date]
+    checkpointer: Any = None
+    scripted: bool = False
+    extra: dict[str, Any] = field(default_factory=dict)
+
+
+def system_message(skills: Sequence[str], context: str = "") -> SystemMessage:
+    parts = [read_skill(name).strip() for name in skills]
+    if context:
+        parts.append("## Context\n" + context.strip())
+    return SystemMessage(content="\n\n---\n\n".join(parts))
+
+
+def _preview(message: BaseMessage) -> dict[str, Any]:
+    if isinstance(message, SystemMessage):
+        # Skills are listed by name on the request; show the per-request context in full.
+        context = str(message.content).partition("## Context\n")[2]
+        return {"type": "system", "content": "[skills injected; see skills]" + (f"\n{context}" if context else "")}
+    entry: dict[str, Any] = {"type": message.type, "content": str(message.content)[:MESSAGE_PREVIEW]}
+    if isinstance(message, AIMessage) and message.tool_calls:
+        entry["tool_calls"] = [{"name": c["name"], "args": c["args"]} for c in message.tool_calls]
+    return entry
+
+
+def _record_request(rt: Runtime, project_id: str, role: str, purpose: str, skills, messages, tools) -> None:
+    rt.trace.record(
+        "model_request", project_id=project_id, role=role, purpose=purpose, skills=list(skills),
+        tools_offered=list(tools), messages=[_preview(m) for m in messages], scripted=rt.scripted,
+    )
+
+
+def _invoke(rt: Runtime, runnable, messages: list[BaseMessage], *, project_id: str, purpose: str):
+    rt.budget.spend()
+    try:
+        with script_purpose(purpose):
+            return runnable.invoke(messages)
+    except BudgetExhausted:
+        raise
+    except ScriptError as error:
+        raise AgentFailure(f"Scripted fixture: {error}") from error
+    except BrokerError as error:
+        rt.trace.record("model_error", project_id=project_id, purpose=purpose, error=str(error))
+        raise AgentFailure(str(error)) from error
+    except Exception as error:  # provider and transport errors: honest, never retried here
+        rt.trace.record("model_error", project_id=project_id, purpose=purpose, error=f"{type(error).__name__}: {error}")
+        raise AgentFailure(f"The model request failed ({type(error).__name__}).") from error
+
+
+def call_structured(
+    rt: Runtime,
+    *,
+    project_id: str,
+    role: str,
+    purpose: str,
+    skills: Sequence[str],
+    context: str,
+    messages: Sequence[BaseMessage],
+    schema: type[T],
+    validate: Callable[[T], list[str]] | None = None,
+) -> T:
+    """One structured output. On invalid output the model gets exactly one corrective request quoting the errors."""
+    model = rt.model_for(project_id)
+    runnable = model.with_structured_output(schema, method="function_calling", include_raw=True)
+    conversation = [system_message(skills, context), *messages]
+    for attempt in (1, 2):
+        _record_request(rt, project_id, role, purpose, skills, conversation, [schema.__name__])
+        result = _invoke(rt, runnable, conversation, project_id=project_id, purpose=purpose)
+        parsed, raw = result.get("parsed"), result.get("raw")
+        if result.get("parsing_error") is not None:
+            errors = [f"The output did not match {schema.__name__}: {result['parsing_error']}"]
+        elif parsed is None:
+            errors = [f"No {schema.__name__} was returned. Call the {schema.__name__} tool with your answer."]
+        else:
+            errors = validate(parsed) if validate else []
+        rt.trace.record(
+            "model_response", project_id=project_id, role=role, purpose=purpose, attempt=attempt,
+            output=parsed.model_dump(mode="json") if parsed is not None else None,
+            errors=errors, scripted=rt.scripted,
+        )
+        if not errors:
+            return parsed
+        rt.trace.record("validation_failure", project_id=project_id, role=role, purpose=purpose, attempt=attempt, errors=errors)
+        if attempt == 2:
+            raise AgentFailure(f"{role.title()} output for {purpose} was still invalid after one correction: " + "; ".join(errors))
+        previous = json.dumps(parsed.model_dump(mode="json")) if parsed is not None else str(getattr(raw, "content", ""))
+        conversation = [
+            *conversation,
+            AIMessage(content=previous[:4000]),
+            HumanMessage(content="Your output was invalid:\n- " + "\n- ".join(errors) + f"\nReturn a corrected {schema.__name__}."),
+        ]
+    raise AssertionError("unreachable")
+
+
+def run_tools(
+    rt: Runtime,
+    *,
+    project_id: str,
+    role: str,
+    purpose: str,
+    skills: Sequence[str],
+    context: str,
+    messages: Sequence[BaseMessage],
+    toolbox: ToolBox,
+    tool_names: Sequence[str],
+    max_calls: int,
+) -> list[BaseMessage]:
+    """Let the model search and read until it stops or reaches max_calls. Returns the new messages."""
+    model = rt.model_for(project_id).bind_tools(toolbox.tools(tuple(tool_names)))
+    system = system_message(skills, context)
+    transcript: list[BaseMessage] = list(messages)
+    added: list[BaseMessage] = []
+    calls = 0
+    while True:
+        _record_request(rt, project_id, role, purpose, skills, [system, *transcript], tool_names)
+        response = _invoke(rt, model, [system, *transcript], project_id=project_id, purpose=purpose)
+        rt.trace.record("model_response", project_id=project_id, role=role, purpose=purpose,
+                        content=str(response.content)[:MESSAGE_PREVIEW],
+                        tool_calls=[{"name": c["name"], "args": c["args"]} for c in response.tool_calls],
+                        scripted=rt.scripted)
+        transcript.append(response)
+        added.append(response)
+        if not response.tool_calls:
+            return added
+        limit_reached = False
+        for tool_call in response.tool_calls:
+            if calls >= max_calls:
+                observation, limit_reached = TOOL_LIMIT_NOTE, True
+                rt.trace.record("tool_limit", project_id=project_id, role=role, purpose=purpose, limit=max_calls)
+            else:
+                observation = toolbox.call(tool_call["name"], tool_call["args"])
+                calls += 1
+            message = ToolMessage(content=observation, tool_call_id=tool_call["id"], name=tool_call["name"])
+            transcript.append(message)
+            added.append(message)
+        if limit_reached or calls >= max_calls:
+            return added

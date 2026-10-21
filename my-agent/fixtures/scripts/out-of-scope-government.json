@@ -1,0 +1,22 @@
+{
+ "scenario": "out-of-scope-government",
+ "label": "Scripted fixture: canned model replies, not a real model.",
+ "description": "A government topic is declined with a suggestion to research it on their own.",
+ "match": [
+  "government",
+  "politics",
+  "political",
+  "iran"
+ ],
+ "replies": {
+  "intake.scope": [
+   {
+    "structured": {
+     "in_scope": false,
+     "reason": "The topic centers on a government and its politics.",
+     "message": "Learning about the government of Iran is outside what I cover for now, so I can't build a plan for it. I'd suggest researching it on your own."
+    }
+   }
+  ]
+ }
+}

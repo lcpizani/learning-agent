@@ -20,7 +20,9 @@ from __future__ import annotations
 
 import contextvars
 import json
+import re
 import threading
+from datetime import date, timedelta
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -105,11 +107,30 @@ def scenario_for(text: str, default: str = "rl-happy-path", directory: Path = SC
     return best
 
 
+TEMPLATE = re.compile(r"\$\{(today|next_monday)([+-]\d+)?\}")
+
+
+def fill_dates(value: Any, today: date) -> Any:
+    """Scripted replies name dates relative to the simulated today: ${today}, ${today+3}, ${next_monday}."""
+    if isinstance(value, str):
+        def replace(match: re.Match) -> str:
+            base = today if match.group(1) == "today" else today + timedelta(days=(7 - today.weekday()) % 7 or 7)
+            return (base + timedelta(days=int(match.group(2) or 0))).isoformat()
+
+        return TEMPLATE.sub(replace, value)
+    if isinstance(value, list):
+        return [fill_dates(v, today) for v in value]
+    if isinstance(value, dict):
+        return {k: fill_dates(v, today) for k, v in value.items()}
+    return value
+
+
 class ScriptedChatModel(BaseChatModel):
     """A chat model that replays a Script. No network, no spending."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
     script: Script = Field(exclude=True)
+    today: Any = Field(default=None, exclude=True)  # a callable returning the simulated date
     _calls: int = PrivateAttr(default=0)
 
     @property
@@ -135,6 +156,8 @@ class ScriptedChatModel(BaseChatModel):
         if not name:
             raise ScriptError("A scripted model request was made without a purpose.")
         reply = self.script.next(name)
+        if self.today is not None:
+            reply = fill_dates(reply, self.today())
         self._calls += 1
         offered = [t["function"]["name"] for t in kwargs.get("tools") or []]
         tool_calls = []

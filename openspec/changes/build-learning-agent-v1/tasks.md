@@ -55,11 +55,11 @@
 
 ## 5. Intake graph
 
-- [ ] 5.1 `graphs/common.py`: skill injection, structured output with one corrective request, budget counting, trace events, checkpointer per mode
-- [ ] 5.2 `graphs/intake.py`: `ScopeDecision` gate, then `IntakeTurn` per interrupt until the profile is complete; derived-plan short intake
-- [ ] 5.3 Fixture scenarios: RL happy path, neuroscience narrowed, Iran government declined, global economy declined, history of Europe accepted
-- [ ] 5.4 Check: a scripted intake produces a profile and proposed rules; an out-of-scope topic is declined
-- [ ] 5.5 Commit milestone 5
+- [x] 5.1 `graphs/common.py`: skill injection, structured output with one corrective request, budget counting, trace events, checkpointer per mode
+- [x] 5.2 `graphs/intake.py`: `ScopeDecision` gate, then `IntakeTurn` per interrupt until the profile is complete; derived-plan short intake
+- [x] 5.3 Fixture scenarios: RL happy path, neuroscience narrowed, Iran government declined, global economy declined, history of Europe accepted
+- [x] 5.4 Check: a scripted intake produces a profile and proposed rules; an out-of-scope topic is declined
+- [x] 5.5 Commit milestone 5
 
 ## 6. Plan build graph
 

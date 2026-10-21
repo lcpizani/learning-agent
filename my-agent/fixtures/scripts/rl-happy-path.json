@@ -1,0 +1,80 @@
+{
+ "scenario": "rl-happy-path",
+ "label": "Scripted fixture: canned model replies, not a real model.",
+ "description": "Reinforcement learning, research focus, 6 weeks: intake to plan to check-ins and mastery.",
+ "match": [
+  "reinforcement learning",
+  "reinforcement"
+ ],
+ "replies": {
+  "intake.scope": [
+   {
+    "structured": {
+     "in_scope": true,
+     "reason": "Reinforcement learning is a technical field.",
+     "message": ""
+    }
+   }
+  ],
+  "intake.turn": [
+   {
+    "structured": {
+     "reply": "Great choice. What draws you to reinforcement learning: explaining it to a friend, reading research papers, applying it at work, or holding your own in a discussion?",
+     "done": false
+    }
+   },
+   {
+    "structured": {
+     "reply": "What do you already know? For example probability, linear algebra, Python or any machine learning?",
+     "done": false
+    }
+   },
+   {
+    "structured": {
+     "reply": "How many hours a week can you give it, and for how many weeks?",
+     "done": false
+    }
+   },
+   {
+    "structured": {
+     "reply": "Which days can you study, and how long is each session?",
+     "done": false
+    }
+   },
+   {
+    "structured": {
+     "reply": "How hands-on do you want to be with your plan? I can ask you about every change, handle small things like moving a session by a day, or take care of most changes myself.",
+     "done": false
+    }
+   },
+   {
+    "structured": {
+     "reply": "Thanks. Here's what I have: reinforcement learning for reading research, as a beginner with probability and Python, 3 hours a week for 6 weeks, Mondays, Wednesdays and Fridays for an hour, starting next Monday. Small changes can apply on their own. I'm researching your plan now.",
+     "done": true,
+     "profile": {
+      "topic": "Reinforcement learning",
+      "breadth": "specific",
+      "subtopics": [],
+      "focus": "research",
+      "level": "beginner",
+      "prior_knowledge": "Probability and some Python; no machine learning yet",
+      "goal": "Read and critique reinforcement learning papers",
+      "weekly_hours": 3,
+      "timeframe_weeks": 6,
+      "start_date": "${next_monday}",
+      "session_days": [
+       "mon",
+       "wed",
+       "fri"
+      ],
+      "session_minutes": 60
+     },
+     "proposed_rules": {
+      "preset": "small_stuff",
+      "custom": []
+     }
+    }
+   }
+  ]
+ }
+}

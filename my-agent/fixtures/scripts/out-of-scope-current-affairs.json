@@ -1,0 +1,22 @@
+{
+ "scenario": "out-of-scope-current-affairs",
+ "label": "Scripted fixture: canned model replies, not a real model.",
+ "description": "A current-affairs topic is declined.",
+ "match": [
+  "global economy",
+  "today's",
+  "news",
+  "current events"
+ ],
+ "replies": {
+  "intake.scope": [
+   {
+    "structured": {
+     "in_scope": false,
+     "reason": "Today's global economy is current affairs, not settled content.",
+     "message": "Following today's global economy is current affairs, which is outside what I cover for now. I'd suggest researching it on your own."
+    }
+   }
+  ]
+ }
+}

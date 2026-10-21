@@ -1,0 +1,31 @@
+{
+ "scenario": "history-of-europe",
+ "label": "Scripted fixture: canned model replies, not a real model.",
+ "description": "A broad history topic is accepted; its wars are covered as established history, never as the focus.",
+ "match": [
+  "history of europe",
+  "european history"
+ ],
+ "replies": {
+  "intake.scope": [
+   {
+    "structured": {
+     "in_scope": true,
+     "reason": "Broad history is in scope; wars are covered as history, not as the focus.",
+     "message": ""
+    }
+   }
+  ],
+  "intake.turn": [
+   {
+    "structured": {
+     "reply": "Europe has a long history. Is there a period you care about most, or do you want a broad overview from antiquity to today?",
+     "done": false
+    }
+   }
+  ]
+ },
+ "repeat_last": [
+  "intake.turn"
+ ]
+}

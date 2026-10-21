@@ -23,16 +23,16 @@
 
 ## 2. Domain core
 
-- [ ] 2.1 `app/schemas.py`: every record entity and structured output from the Build plan, plus the clock offset on Learner
-- [ ] 2.2 `domain/changes.py`: pure `apply` for all ten operations, whole-set rejection, learner items protected from the planner
-- [ ] 2.3 `domain/validate.py`: cache membership, retracted papers, acyclic prerequisites, weekly load, session days and timeframe
-- [ ] 2.4 `domain/versions.py`: accept, edit, dismiss with reason, learner edits, restore; immutable past versions
-- [ ] 2.5 `domain/rules.py`: three presets and custom rules; auto-apply only when every operation matches
-- [ ] 2.6 `domain/lifecycle.py`: four states and every transition from the Duration diagram, silence at 14 days, never in radar only
-- [ ] 2.7 `domain/clock.py` (offset clock, `evaluate_due` finding due triggers), `budget.py`, `notifications.py`, `scope.py`
-- [ ] 2.8 `app/trace.py`: append-only event log with sequence numbers
-- [ ] 2.9 Domain tests for every operation, versions and restore, each preset and custom rules, every lifecycle transition, clock triggers after Next day, budget exhaustion; check: domain tests pass
-- [ ] 2.10 Commit milestone 2
+- [x] 2.1 `app/schemas.py`: every record entity and structured output from the Build plan, plus the clock offset on Learner
+- [x] 2.2 `domain/changes.py`: pure `apply` for all ten operations, whole-set rejection, learner items protected from the planner
+- [x] 2.3 `domain/validate.py`: cache membership, retracted papers, acyclic prerequisites, weekly load, session days and timeframe
+- [x] 2.4 `domain/versions.py`: accept, edit, dismiss with reason, learner edits, restore; immutable past versions
+- [x] 2.5 `domain/rules.py`: three presets and custom rules; auto-apply only when every operation matches
+- [x] 2.6 `domain/lifecycle.py`: four states and every transition from the Duration diagram, silence at 14 days, never in radar only
+- [x] 2.7 `domain/clock.py` (offset clock, `evaluate_due` finding due triggers), `budget.py`, `notifications.py`, `scope.py`
+- [x] 2.8 `app/trace.py`: append-only event log with sequence numbers
+- [x] 2.9 Domain tests for every operation, versions and restore, each preset and custom rules, every lifecycle transition, clock triggers after Next day, budget exhaustion; check: domain tests pass
+- [x] 2.10 Commit milestone 2
 
 ## 3. Tools
 

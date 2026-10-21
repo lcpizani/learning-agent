@@ -1,0 +1,504 @@
+"""Record entities and structured outputs (Build plan, Data model and Structured outputs).
+
+Records are stored as JSON through the storage adapter. Past plan versions are
+never mutated; every change produces a new version.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Annotated, Literal, Union
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+# Vocabularies
+
+Focus = Literal["curiosity", "research", "industry", "conversation"]
+Level = Literal["beginner", "intermediate", "advanced"]
+Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+ProjectState = Literal["active", "paused", "radar_only", "archived"]
+PlanState = Literal["draft", "active", "archived"]
+Trigger = Literal["intake", "checkin", "radar", "mastery", "learner", "revert", "extension", "catch_up"]
+SessionStatus = Literal["scheduled", "done", "missed", "moved", "skipped"]
+ProposalStatus = Literal["pending", "accepted", "edited", "dismissed", "auto_applied"]
+Origin = Literal["agent", "learner"]
+Role = Literal["core", "optional"]
+ItemKind = Literal["paper", "book", "article"]
+NotificationType = Literal["auto_applied", "proposal", "checkin", "radar", "goodbye"]
+Preset = Literal["ask_everything", "small_stuff", "hands_off"]
+OperationName = Literal[
+    "move_session", "add_resource", "remove_resource", "swap_resource", "mark_known",
+    "extend_module", "add_module", "remove_module", "extend_plan", "restore_version",
+]
+WEEKDAYS: tuple[Weekday, ...] = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+# Plan content
+
+
+class ResourceRef(Model):
+    item_id: str
+    origin: Origin = "agent"
+    role: Role = "core"
+    note: str = ""
+
+
+class Session(Model):
+    id: str
+    date: date
+    minutes: int = Field(gt=0)
+    resource_ids: list[str] = []
+    status: SessionStatus = "scheduled"
+    moved_from: list[date] = []
+
+
+class MasteryCheckSpec(Model):
+    module_id: str
+    situation: str
+    persona: str
+    points_to_probe: list[str]
+    pass_criteria: str
+    max_turns: int = Field(default=4, ge=1, le=10)
+
+
+class Module(Model):
+    id: str
+    title: str
+    goal: str
+    order: int
+    prerequisites: list[str] = []
+    known: bool = False
+    resources: list[ResourceRef] = []
+    sessions: list[Session] = []
+    mastery_check: MasteryCheckSpec | None = None
+    rationale: str = ""
+
+
+class PlanContent(Model):
+    modules: list[Module] = []
+    timeframe_weeks: int = Field(default=1, ge=1)
+
+
+# Change operations (the fixed vocabulary for every plan change)
+
+
+class LearnerItem(Model):
+    title: str
+    authors: list[str] = []
+    url: str = ""
+    kind: ItemKind = "book"
+
+
+class MoveSession(Model):
+    op: Literal["move_session"] = "move_session"
+    session_id: str
+    new_date: date
+
+
+class AddResource(Model):
+    op: Literal["add_resource"] = "add_resource"
+    module_id: str
+    item_id: str
+    role: Role = "optional"
+    note: str = ""
+    item: LearnerItem | None = Field(default=None, description="Only for learner-added items")
+
+
+class RemoveResource(Model):
+    op: Literal["remove_resource"] = "remove_resource"
+    module_id: str
+    item_id: str
+
+
+class SwapResource(Model):
+    op: Literal["swap_resource"] = "swap_resource"
+    module_id: str
+    old_item_id: str
+    new_item_id: str
+
+
+class MarkKnown(Model):
+    op: Literal["mark_known"] = "mark_known"
+    module_id: str
+
+
+class ExtendModule(Model):
+    op: Literal["extend_module"] = "extend_module"
+    module_id: str
+    sessions: int = Field(ge=1, le=10)
+
+
+class NewModule(Model):
+    id: str
+    title: str
+    goal: str
+    prerequisites: list[str] = []
+    resources: list[ResourceRef] = []
+    session_count: int = Field(default=1, ge=1, le=20)
+    session_minutes: int | None = None
+
+
+class AddModule(Model):
+    op: Literal["add_module"] = "add_module"
+    module: NewModule
+    after_module_id: str | None = None
+
+
+class RemoveModule(Model):
+    op: Literal["remove_module"] = "remove_module"
+    module_id: str
+
+
+class ExtendPlan(Model):
+    op: Literal["extend_plan"] = "extend_plan"
+    weeks: int = Field(ge=1, le=26)
+
+
+class RestoreVersion(Model):
+    op: Literal["restore_version"] = "restore_version"
+    version: int = Field(ge=1)
+
+
+Operation = Annotated[
+    Union[
+        MoveSession, AddResource, RemoveResource, SwapResource, MarkKnown,
+        ExtendModule, AddModule, RemoveModule, ExtendPlan, RestoreVersion,
+    ],
+    Field(discriminator="op"),
+]
+STRUCTURAL_OPERATIONS = {"extend_module", "add_module", "remove_module", "extend_plan", "restore_version"}
+
+
+class ChangeSet(Model):
+    ops: list[Operation] = Field(min_length=1)
+
+
+# Sources
+
+
+class SourceItem(Model):
+    id: str
+    kind: ItemKind
+    title: str
+    authors: list[str] = []
+    year: int | None = None
+    url: str = ""
+    summary: str = ""
+    signals: dict[str, object] = {}
+    origin: Origin = "agent"
+    fetched_at: datetime | None = None
+
+
+# Learner
+
+
+class CustomRule(Model):
+    name: str
+    operation: OperationName
+    max_days: int | None = Field(default=None, ge=0)
+    role: Role | None = None
+
+
+class ApprovalRules(Model):
+    preset: Preset | None = "ask_everything"
+    custom: list[CustomRule] = []
+
+
+class Pattern(Model):
+    id: str
+    text: str
+    source: str = "journal"
+    created_at: datetime
+
+
+class LearnerSettings(Model):
+    timezone: str = "UTC"
+    checkin_hour: int = Field(default=9, ge=0, le=23)
+
+
+class ProjectIndexEntry(Model):
+    id: str
+    title: str
+    state: ProjectState
+    updated_at: datetime
+
+
+class Learner(Model):
+    approval_rules: ApprovalRules = ApprovalRules()
+    patterns: list[Pattern] = []
+    settings: LearnerSettings = LearnerSettings()
+    projects: list[ProjectIndexEntry] = []
+    clock_offset_days: int = 0
+
+
+# Plan
+
+
+class Profile(Model):
+    topic: str
+    breadth: Literal["broad", "specific"] = "specific"
+    subtopics: list[str] = []
+    focus: Focus
+    level: Level
+    prior_knowledge: str = ""
+    goal: str
+    weekly_hours: float = Field(gt=0, le=40)
+    timeframe_weeks: int = Field(ge=1, le=52)
+    start_date: date
+    session_days: list[Weekday] = Field(min_length=1)
+    session_minutes: int = Field(ge=10, le=480)
+
+
+class PlanVersion(Model):
+    number: int
+    content: PlanContent
+    created_at: datetime
+    trigger: Trigger
+    approval: str  # accepted, edited, rule:<name>, learner_edit, restore
+    summary: str
+    reason: str = ""
+    change_set: list[Operation] | None = None
+
+
+class Proposal(Model):
+    id: str
+    created_at: datetime
+    trigger: Trigger
+    change_set: list[Operation] = []
+    draft: PlanContent | None = None  # the first plan (and rebuilds) propose whole content
+    base_version: int | None = None
+    reason: str
+    status: ProposalStatus = "pending"
+    dismissal_reason: str | None = None
+    resulting_version: int | None = None
+    reviewed: bool = False
+
+
+class CheckIn(Model):
+    id: str
+    session_id: str
+    asked_at: datetime
+    question: str = ""
+    answer: str | None = None
+    outcome: Literal["done", "partial", "not_done"] | None = None
+    proposal_id: str | None = None
+
+
+class MasteryResult(Model):
+    module_id: str
+    verdict: Literal["pass", "fail"]
+    feedback: str
+    graded_at: datetime
+
+
+class Issue(Model):
+    id: str
+    severity: Literal["low", "medium", "high"]
+    target: str
+    text: str
+
+
+class IssueResponse(Model):
+    issue_id: str
+    action: Literal["fixed", "kept"]
+    reason: str
+
+
+class ReviewRound(Model):
+    round: int
+    verdict: Literal["pass", "revise"]
+    issues: list[Issue] = []
+    planner_responses: list[IssueResponse] = []
+
+
+class Plan(Model):
+    id: str
+    project_id: str
+    parent_plan_id: str | None = None
+    state: PlanState = "draft"
+    profile: Profile
+    versions: list[PlanVersion] = []
+    proposals: list[Proposal] = []
+    checkins: list[CheckIn] = []
+    mastery_results: list[MasteryResult] = []
+    review_log: list[ReviewRound] = []
+    ending_prompted: bool = False
+
+
+# Project
+
+
+class JournalEntry(Model):
+    date: date
+    discussed: str
+    hard_points: str = ""
+    pace: str = ""
+    written_at: datetime
+
+
+class Notification(Model):
+    id: str
+    type: NotificationType
+    text: str
+    created_at: datetime
+    read: bool = False
+
+
+class ChatMessage(Model):
+    role: Literal["learner", "planner", "system"]
+    text: str
+    at: datetime
+    kind: str = "chat"  # chat, intake, checkin, mastery, ending, notice
+
+
+class ChatSession(Model):
+    id: str
+    flow: Literal["intake", "chat", "checkin", "mastery", "ending", "rebuild"] = "chat"
+    started_at: datetime
+    last_message_at: datetime
+    messages: list[ChatMessage] = []
+    context: dict[str, str] = {}  # flow arguments such as session_id or module_id
+
+
+class Project(Model):
+    id: str
+    title: str
+    state: ProjectState = "active"
+    tracking_on: bool = True
+    radar_on: bool = True
+    radar_cadence: Literal["weekly", "monthly"] = "weekly"
+    last_radar_at: datetime | None = None
+    last_learner_activity_at: datetime
+    plan_ids: list[str] = []
+    active_plan_id: str | None = None
+    plans: dict[str, Plan] = {}
+    journal: list[JournalEntry] = []
+    source_cache: dict[str, SourceItem] = {}
+    radar_log: list[str] = []
+    notifications: list[Notification] = []
+    session: ChatSession | None = None
+    paused_toggles: dict[str, bool] | None = None
+    awaiting: Literal["updates_choice", "ending_choice"] | None = None
+    created_at: datetime
+
+
+# Structured outputs
+
+
+class ScopeDecision(Model):
+    in_scope: bool
+    reason: str
+    message: str = Field(description="The decline text when out of scope; empty when in scope")
+
+
+class ProposedRules(Model):
+    preset: Preset | None = None
+    custom: list[CustomRule] = []
+
+
+class IntakeTurn(Model):
+    reply: str = Field(description="The next question, one at a time; or a short wrap-up when done")
+    done: bool = False
+    profile: Profile | None = None
+    proposed_rules: ProposedRules | None = None
+
+
+class DraftResource(Model):
+    item_id: str
+    role: Role = "core"
+    note: str = ""
+
+
+class DraftModule(Model):
+    id: str = Field(description="Short id such as m1")
+    title: str
+    goal: str
+    prerequisites: list[str] = Field(default=[], description="Ids of modules that must come first")
+    known: bool = False
+    resources: list[DraftResource] = []
+    session_count: int = Field(ge=0, le=20)
+    session_minutes: int = Field(ge=10, le=480)
+    rationale: str = ""
+
+
+class DraftPlan(Model):
+    modules: list[DraftModule] = Field(min_length=1)
+    notes: str = Field(default="", description="Anything the learner should know, such as a missing source")
+
+
+class ReviewResult(Model):
+    verdict: Literal["pass", "revise"]
+    issues: list[Issue] = []
+
+
+class PlannerRevision(Model):
+    responses: list[IssueResponse]
+    plan: DraftPlan
+
+
+class CheckInQuestion(Model):
+    message: str
+
+
+class CheckInResult(Model):
+    outcome: Literal["done", "partial", "not_done"]
+    needs_change: bool = False
+    change_set: list[Operation] = []
+    reason: str = ""
+    reply: str
+
+
+class MasteryScript(MasteryCheckSpec):
+    pass
+
+
+class MasteryTurn(Model):
+    reply: str
+    done: bool = False
+
+
+class MasteryGrade(Model):
+    verdict: Literal["pass", "fail"]
+    feedback: str
+    missed_points: list[str] = []
+
+
+class RadarAddition(Model):
+    item_id: str
+    module_id: str
+    why: str
+
+
+class RadarTriage(Model):
+    additions: list[RadarAddition] = Field(default=[], max_length=3)
+
+
+class ChatTurn(Model):
+    reply: str
+    change_set: list[Operation] = []
+    reason: str = ""
+
+
+class JournalWrite(Model):
+    discussed: str
+    hard_points: str = ""
+    pace: str = ""
+
+
+class PatternEdit(Model):
+    id: str
+    text: str
+
+
+class PatternUpdate(Model):
+    add: list[str] = []
+    update: list[PatternEdit] = []
+
+
+class EndingTurn(Model):
+    reply: str

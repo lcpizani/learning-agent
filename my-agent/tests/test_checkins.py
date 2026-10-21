@@ -1,0 +1,165 @@
+"""Milestone 8: check-ins after Next day, approval rules in action, and the While you were away feed."""
+
+import pytest
+
+from tests.test_http import accepted, env, no_network  # noqa: F401  (fixtures)
+
+
+def state(client):
+    return client.get("/api/state").json()["project"]
+
+
+def next_day(client, days=1):
+    result = None
+    for _ in range(days):
+        result = client.post("/api/clock/next-day").json()
+    return result
+
+
+def say(client, project_id, message):
+    assert client.post("/api/chat", json={"project_id": project_id, "message": message}).status_code == 200
+    return state(client)
+
+
+def set_preset(client, preset):
+    client.put("/api/settings", json={"approval_rules": {"preset": preset, "custom": []}})
+
+
+def first_checkin(client):
+    """Saturday 10:00 -> Tuesday 10:00: the Monday session's check-in is due."""
+    project_id = accepted(client)
+    result = next_day(client, 3)
+    assert result["ran"] == ["checkin"] and result["today"] == "2026-10-27"
+    return project_id
+
+
+def plan_version(client):
+    return state(client)["plan"]["version"]
+
+
+def session(project, session_id):
+    return next(s for m in project["plan"]["content"]["modules"] for s in m["sessions"] if s["id"] == session_id)
+
+
+def test_next_day_posts_a_checkin(env):
+    client, service, _ = env
+    project_id = accepted(client)
+    assert next_day(client)["ran"] == []  # Sunday: nothing yet
+    first_checkin_day = next_day(client, 2)
+    assert first_checkin_day["ran"] == ["checkin"]
+    project = state(client)
+    assert project["session"]["flow"] == "checkin"
+    question = project["session"]["messages"][-1]["text"]
+    assert "Foundations" in question and "2026-10-26" in question
+    assert [n["type"] for n in project["notifications"]][-1] == "checkin"
+    assert client.get("/api/state").json()["simulated_date"] == "2026-10-27"
+    assert any(e["kind"] == "trigger" and e["session_id"] == "m1-s1" for e in service.trace.since(0))
+
+
+def test_done_marks_the_session(env):
+    client, _, _ = env
+    project_id = first_checkin(client)
+    project = say(client, project_id, "Yes, done!")
+    assert session(project, "m1-s1")["status"] == "done"
+    assert project["proposals"] == [] and project["session"]["flow"] == "chat"
+    assert project["plan"]["checkins"][-1]["outcome"] == "done"
+
+
+def test_miss_produces_a_proposal_when_rules_ask(env):
+    client, _, _ = env
+    project_id = first_checkin(client)
+    set_preset(client, "ask_everything")
+    project = say(client, project_id, "No, I missed it")
+    assert session(project, "m1-s1")["status"] == "missed"
+    [proposal] = project["proposals"]
+    assert proposal["trigger"] == "checkin" and proposal["change_set"][0]["op"] == "move_session"
+    assert project["plan"]["checkins"][-1]["proposal_id"] == proposal["id"]
+    assert plan_version(client) == 1
+    assert any(n["type"] == "proposal" for n in project["notifications"])
+
+
+def test_miss_is_auto_applied_when_a_rule_covers_it(env):
+    client, service, _ = env
+    project_id = first_checkin(client)
+    set_preset(client, "hands_off")
+    project = say(client, project_id, "No, I missed it")
+    assert project["proposals"] == []
+    assert project["plan"]["version"] == 2
+    history = client.get(f"/api/projects/{project_id}/history").json()
+    assert history["versions"][0]["approval"] == "rule:hands_off" and history["versions"][0]["trigger"] == "checkin"
+    assert any(n["type"] == "auto_applied" for n in project["notifications"])
+    decision = [e for e in service.trace.since(0) if e["kind"] == "rule_decision"][-1]
+    assert decision["auto"] and decision["rule"] == "hands_off"
+
+
+def test_small_stuff_only_covers_a_one_day_move(env):
+    client, _, _ = env
+    project_id = first_checkin(client)
+    set_preset(client, "small_stuff")
+    project = say(client, project_id, "No, I missed it")
+    assert len(project["proposals"]) == 1  # the next free slot is weeks away, so it needs the learner
+
+
+def test_missed_session_then_dismissed_proposal(env):
+    client, _, _ = env
+    project_id = first_checkin(client)
+    set_preset(client, "ask_everything")
+    project = say(client, project_id, "No, I missed it")
+    proposal = project["proposals"][0]
+    assert client.post(f"/api/proposals/{proposal['id']}/dismiss", json={"reason": "already done"}).json() == {"ok": True}
+    assert plan_version(client) == 1
+    dismissed = client.get(f"/api/projects/{project_id}/history").json()["dismissed"]
+    assert dismissed[0]["dismissal_reason"] == "already done"
+
+
+def test_two_misses_in_a_row_ask_why_first(env):
+    client, service, _ = env
+    project_id = first_checkin(client)
+    set_preset(client, "ask_everything")
+    say(client, project_id, "No, I missed it")
+    assert next_day(client, 2)["ran"] == ["checkin"]  # Thursday: Wednesday's session
+    project = say(client, project_id, "No, missed again")
+    assert "what got in the way" in project["session"]["messages"][-1]["text"]
+    assert project["session"]["flow"] == "checkin" and len(project["proposals"]) == 1  # nothing new proposed yet
+    project = say(client, project_id, "Work was busy this week")
+    assert len(project["proposals"]) == 2 and project["proposals"][-1]["trigger"] == "checkin"
+    assert session(project, "m1-s2")["status"] == "missed"
+
+
+def test_history_is_checked_before_moving_a_session_again(env):
+    client, service, _ = env
+    project_id = accepted(client)
+    project = state(client)
+    s1 = session(project, "m1-s1")
+    # The learner moved Monday's session to Tuesday before it happened.
+    client.post(f"/api/projects/{project_id}/plan/edit",
+                json={"ops": [{"op": "move_session", "session_id": "m1-s1", "new_date": "2026-10-27"}]})
+    assert next_day(client, 4)["ran"] == ["checkin"]  # Wednesday 10:00: Tuesday's session is due
+    assert s1["date"] == "2026-10-26"
+    say(client, project_id, "No, I missed it")
+    tools = [e["tool"] for e in service.trace.since(0) if e["kind"] == "tool_call"]
+    assert tools[-1] == "read_plan_history"
+
+
+def test_tracking_off_stops_checkins(env):
+    client, _, _ = env
+    project_id = accepted(client)
+    client.put("/api/settings", json={"projects": {project_id: {"tracking_on": False}}})
+    assert next_day(client, 3)["ran"] == []
+    assert state(client)["session"]["flow"] == "chat"
+
+
+def test_only_one_checkin_at_a_time(env):
+    client, _, _ = env
+    accepted(client)
+    ran = [kind for _ in range(6) for kind in client.post("/api/clock/next-day").json()["ran"]]
+    assert ran == ["checkin"]  # three sessions are due by Friday; one question is asked until it is answered
+
+
+def test_notifications_are_marked_read(env):
+    client, _, _ = env
+    project_id = first_checkin(client)
+    assert state(client)["notifications"]
+    assert client.post("/api/notifications/read", json={"project_id": project_id}).json()["marked"] >= 1
+    assert state(client)["notifications"] == []
+    assert client.post("/api/notifications/read", json={"project_id": "missing"}).status_code == 404

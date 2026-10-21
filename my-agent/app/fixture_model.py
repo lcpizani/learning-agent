@@ -12,6 +12,16 @@ A script maps a purpose (set by the caller for each model request, such as
     {"tool_calls": [{"name": ..., "args": {}}]}  tool requests
     {"structured": {...}}                        the forced structured-output tool's arguments
 
+A reply may also choose by the learner's last message, which lets a scripted
+check-in react to "yes" or "I missed it" in the browser:
+
+    {"choose": [{"if_any": ["no", "missed"], "reply": {...}}, {"reply": {...}}]}
+
+An option can also require values with "if_var", such as {"two_in_a_row": "yes"}.
+
+and may name values the application provides for that request, such as
+${session_id} or ${next_free_slot}.
+
 When a purpose's replies run out, the last one repeats if the script lists the
 purpose in "repeat_last", the sequence starts over if it is listed in "cycle"
 (so a rebuilt plan replays the same scripted research), and otherwise the run
@@ -43,6 +53,7 @@ SCRIPTS_DIR = APP_ROOT / "fixtures" / "scripts"
 SCRIPTED_LABEL = "Scripted fixture"
 
 _purpose: contextvars.ContextVar[str | None] = contextvars.ContextVar("script_purpose", default=None)
+_variables: contextvars.ContextVar[dict[str, str]] = contextvars.ContextVar("script_variables", default={})
 
 
 class ScriptError(RuntimeError):
@@ -57,6 +68,46 @@ def purpose(name: str) -> Iterator[None]:
         yield
     finally:
         _purpose.reset(token)
+
+
+@contextmanager
+def variables(**values: object) -> Iterator[None]:
+    """Values a scripted reply may name as ${key}; real models never see them."""
+    token = _variables.set({**_variables.get(), **{k: str(v) for k, v in values.items()}})
+    try:
+        yield
+    finally:
+        _variables.reset(token)
+
+
+VARIABLE = re.compile(r"\$\{([a-z_]+)\}")
+
+
+def fill_variables(value: Any, values: dict[str, str]) -> Any:
+    if isinstance(value, str):
+        return VARIABLE.sub(lambda m: values.get(m.group(1), m.group(0)), value)
+    if isinstance(value, list):
+        return [fill_variables(v, values) for v in value]
+    if isinstance(value, dict):
+        return {k: fill_variables(v, values) for k, v in value.items()}
+    return value
+
+
+def choose(reply: dict[str, Any], messages: list[BaseMessage]) -> dict[str, Any]:
+    if "choose" not in reply:
+        return reply
+    values = _variables.get()
+    # The learner's own words, when the application names them; otherwise the last human message.
+    last = values.get("learner_message") or next((str(m.content) for m in reversed(messages) if m.type == "human"), "")
+    last = last.lower()
+    for option in reply["choose"]:
+        words = option.get("if_any")
+        wanted = option.get("if_var", {})
+        if any(values.get(k) != v for k, v in wanted.items()):
+            continue
+        if words is None or any(re.search(rf"\b{re.escape(w.lower())}\b", last) for w in words):
+            return option["reply"]
+    raise ScriptError("No scripted option matched the learner's message.")
 
 
 class Script:
@@ -167,7 +218,8 @@ class ScriptedChatModel(BaseChatModel):
         if not name:
             raise ScriptError("A scripted model request was made without a purpose.")
         self._received.append((name, list(messages)))
-        reply = self.script.next(name)
+        reply = choose(self.script.next(name), messages)
+        reply = fill_variables(reply, _variables.get())
         if self.today is not None:
             reply = fill_dates(reply, self.today())
         self._calls += 1

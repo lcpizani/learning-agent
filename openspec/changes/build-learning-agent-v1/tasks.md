@@ -82,12 +82,12 @@
 
 ## 8. Check-ins and rules in action
 
-- [ ] 8.1 `graphs/checkin.py`: question, interrupt, `CheckInResult`; history check before re-moving; two misses ask why
-- [ ] 8.2 Shared change path: validate, review if structural or radar, rules, auto-apply or proposal, notifications
-- [ ] 8.3 `POST /api/clock/next-day`, notifications read endpoint, While you were away view
-- [ ] 8.4 Tests: check-in to proposal; rule auto-apply; miss then dismissed proposal; two misses
-- [ ] 8.5 Check: Next day posts a check-in; a miss produces a proposal or an auto-applied change per the rules
-- [ ] 8.6 Commit milestone 8
+- [x] 8.1 `graphs/checkin.py`: question, interrupt, `CheckInResult`; history check before re-moving; two misses ask why
+- [x] 8.2 Shared change path: validate, review if structural or radar, rules, auto-apply or proposal, notifications
+- [x] 8.3 `POST /api/clock/next-day`, notifications read endpoint, While you were away view
+- [x] 8.4 Tests: check-in to proposal; rule auto-apply; miss then dismissed proposal; two misses
+- [x] 8.5 Check: Next day posts a check-in; a miss produces a proposal or an auto-applied change per the rules
+- [x] 8.6 Commit milestone 8
 
 ## 9. Mastery checks
 

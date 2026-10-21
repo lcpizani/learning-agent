@@ -293,9 +293,138 @@
      "issues": []
     }
    }
+  ],
+  "checkin.question": [
+   {
+    "structured": {
+     "message": "How did your ${module_title} session on ${session_date} go? Did you get it done?"
+    }
+   }
+  ],
+  "checkin.history": [
+   {
+    "content": "This session moved before; checking the plan history first.",
+    "tool_calls": [
+     {
+      "name": "read_plan_history",
+      "args": {
+       "limit": 5
+      }
+     }
+    ]
+   }
+  ],
+  "checkin.result": [
+   {
+    "choose": [
+     {
+      "if_var": {
+       "asked_why": "yes"
+      },
+      "reply": {
+       "structured": {
+        "outcome": "not_done",
+        "needs_change": true,
+        "change_set": [
+         {
+          "op": "move_session",
+          "session_id": "${session_id}",
+          "new_date": "${next_free_slot}"
+         }
+        ],
+        "reason": "Second missed session in a row; the learner explained why. Moving it to the next free slot.",
+        "reply": "Thanks for telling me. I'll move it to the next free slot; if your week has changed, we can adjust the plan together."
+       }
+      }
+     },
+     {
+      "if_var": {
+       "two_in_a_row": "yes"
+      },
+      "if_any": [
+       "no",
+       "not",
+       "missed",
+       "didn't",
+       "didnt",
+       "skipped",
+       "couldn't",
+       "nope"
+      ],
+      "reply": {
+       "structured": {
+        "outcome": "not_done",
+        "needs_change": false,
+        "change_set": [],
+        "reason": "",
+        "reply": "That's two sessions in a row. Before I change anything: what got in the way this week?"
+       }
+      }
+     },
+     {
+      "if_any": [
+       "no",
+       "not",
+       "missed",
+       "didn't",
+       "didnt",
+       "skipped",
+       "couldn't",
+       "nope"
+      ],
+      "reply": {
+       "structured": {
+        "outcome": "not_done",
+        "needs_change": true,
+        "change_set": [
+         {
+          "op": "move_session",
+          "session_id": "${session_id}",
+          "new_date": "${next_free_slot}"
+         }
+        ],
+        "reason": "The session on ${session_date} was missed; moving it to the next free slot.",
+        "reply": "No problem, it happens. I'll move it to the next free slot in your week so nothing piles up."
+       }
+      }
+     },
+     {
+      "if_any": [
+       "partly",
+       "partially",
+       "half",
+       "some",
+       "part"
+      ],
+      "reply": {
+       "structured": {
+        "outcome": "partial",
+        "needs_change": false,
+        "change_set": [],
+        "reason": "",
+        "reply": "Partly is fine. Pick up where you left off next time."
+       }
+      }
+     },
+     {
+      "reply": {
+       "structured": {
+        "outcome": "done",
+        "needs_change": false,
+        "change_set": [],
+        "reason": "",
+        "reply": "Great work! See you at the next session."
+       }
+      }
+     }
+    ]
+   }
   ]
  },
  "repeat_last": [
+  "checkin.history",
+  "checkin.question",
+  "checkin.result",
   "plan.review.read"
  ],
  "cycle": [

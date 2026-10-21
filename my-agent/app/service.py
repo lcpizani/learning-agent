@@ -26,13 +26,16 @@ from app.domain.budget import ALLOWANCE_MESSAGE, Budget, BudgetExhausted
 from app.domain.changes import ChangeError, apply, describe, is_structural, learner_items
 from app.domain.clock import Clock, DueTrigger, active_plan, evaluate_due, local_today
 from app.domain.validate import validate_change
-from app.fixture_model import SCRIPTED_LABEL, Script, ScriptedChatModel, scenario_for
+from app.fixture_model import SCRIPTED_LABEL, Script, ScriptedChatModel, scenario_for, variables
+from app.domain.changes import free_slots
 from app.graphs.common import AgentFailure, Runtime, call_structured
+from app.graphs import checkin as checkin_graph
 from app.graphs.intake import build_intake_graph
 from app.graphs.plan_build import run_plan_build
 from app.schemas import (
     ApprovalRules,
     ChatMessage,
+    CheckIn,
     ChatSession,
     ChatTurn,
     Learner,
@@ -351,6 +354,90 @@ class LearningService:
             return {"offset_days": learner.clock_offset_days, "today": self.today().isoformat(),
                     "ran": [t.kind for t in ran]}
 
+    # Check-ins
+
+    def _session(self, plan: Plan, session_id: str):
+        content = versions.current_content(plan)
+        for module in content.modules:
+            for session in module.sessions:
+                if session.id == session_id:
+                    return module, session
+        raise ServiceError(f"Session {session_id} is no longer in the plan.", 409)
+
+    def _previous_missed(self, plan: Plan, session_id: str) -> bool:
+        sessions = sorted((s for m in versions.current_content(plan).modules for s in m.sessions), key=lambda s: s.date)
+        ids = [s.id for s in sessions]
+        index = ids.index(session_id)
+        return index > 0 and sessions[index - 1].status == "missed"
+
+    def _checkin_context(self, project: Project, plan: Plan, session_id: str) -> tuple[str, dict]:
+        module, session = self._session(plan, session_id)
+        learner = self.load_learner()
+        context = checkin_graph.session_context(
+            plan, module, session, today=self.today(), previous_missed=self._previous_missed(plan, session_id),
+            patterns=[p.text for p in learner.patterns],
+        )
+        slot = next(free_slots(versions.current_content(plan), plan.profile, after=self.today()), None)
+        script_vars = {"session_id": session.id, "session_date": session.date.isoformat(), "module_title": module.title,
+                       "module_id": module.id, "next_free_slot": (slot or self.today()).isoformat(),
+                       "two_in_a_row": "yes" if self._previous_missed(plan, session_id) else "no",
+                       "asked_why": (project.session.context.get("asked_why", "no") if project.session else "no")}
+        return context, script_vars
+
+    def trigger_checkin(self, project: Project, trigger: DueTrigger) -> None:
+        plan = self.plan_of(project)
+        context, script_vars = self._checkin_context(project, plan, trigger.session_id)
+        with variables(**script_vars):
+            question = checkin_graph.ask(self.runtime(), project_id=project.id, context=context)
+        checkin = CheckIn(id=f"c-{uuid4().hex[:8]}", session_id=trigger.session_id, asked_at=self.now(), question=question.message)
+        plan.checkins.append(checkin)
+        self.new_session(project, "checkin", session_id=trigger.session_id, checkin_id=checkin.id)
+        self.say(project, "planner", question.message, "checkin")
+        notifications.notify(project, "checkin", question.message, self.now())
+
+    def _chat_checkin(self, project: Project, message: str) -> None:
+        plan = self.plan_of(project)
+        ctx = project.session.context
+        checkin = next(c for c in plan.checkins if c.id == ctx["checkin_id"])
+        module, session = self._session(plan, ctx["session_id"])
+        context, script_vars = self._checkin_context(project, plan, session.id)
+        replies = [m.text for m in project.session.messages if m.kind == "checkin" and m.role == "learner"
+                   and m.at >= checkin.asked_at] or [message]
+        with variables(**script_vars, learner_message=message):
+            result = checkin_graph.answer(self.runtime(), self.toolbox(project, plan), project_id=project.id,
+                                          context=context, question=checkin.question, replies=replies,
+                                          moved_before=bool(session.moved_from))
+        two_in_a_row = result.outcome == "not_done" and self._previous_missed(plan, session.id)
+        if two_in_a_row and not ctx.get("asked_why"):
+            # Two misses in a row: ask why before proposing; a change set in this turn is set aside.
+            if result.change_set:
+                self.trace.record("change_held", project_id=project.id, reason="two misses in a row: ask why first",
+                                  change=describe(result.change_set))
+            ctx["asked_why"] = "yes"
+            self.say(project, "planner", result.reply, "checkin")
+            return
+        checkin.answer = " / ".join(replies)
+        checkin.outcome = result.outcome
+        # Session status is tracking data on the current version; the plan's structure changes only by new versions.
+        session.status = {"done": "done", "partial": "done", "not_done": "missed"}[result.outcome]
+        self.say(project, "planner", result.reply, "checkin")
+        if result.needs_change and result.change_set:
+            outcome = self.route_change(project, plan, result.change_set, trigger="checkin",
+                                        reason=result.reason or f"Check-in for {session.id}: {result.outcome}")
+            checkin.proposal_id = outcome.get("proposal_id")
+            if outcome["outcome"] == "auto_applied":
+                self.say(project, "system", "Applied by your approval rules: " + describe(result.change_set) + ".", "notice")
+            elif outcome["outcome"] == "proposal":
+                self.say(project, "system", "I've put that change in Proposals for you to accept, edit or dismiss.", "notice")
+        self.new_session(project, "chat")
+
+    def mark_read(self, project_id: str, ids: list[str] | None) -> dict[str, Any]:
+        with self.locked():
+            project = self.begin(project_id)
+            count = notifications.mark_read(project, ids)
+            self.save_project(project)
+            return {"marked": count}
+
     # Changes: validate, review if structural or radar, approval rules, then auto-apply or propose
 
     def route_change(self, project: Project, plan: Plan, ops: list[Operation], *, trigger: Trigger, reason: str,
@@ -620,7 +707,7 @@ class TriggerRunner:
         handler = getattr(self.service, f"trigger_{trigger.kind}", None)
         if handler is None:
             return
-        self.service.trace.record("trigger", project_id=project.id, kind=trigger.kind, session_id=trigger.session_id,
+        self.service.trace.record("trigger", project_id=project.id, trigger=trigger.kind, session_id=trigger.session_id,
                                   module_id=trigger.module_id)
         try:
             handler(project, trigger)

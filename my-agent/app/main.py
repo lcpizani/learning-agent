@@ -160,6 +160,10 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
     def put_settings(body: dict[str, Any]) -> dict:
         return svc().put_settings(body)
 
+    @app.post("/api/notifications/read")
+    def read_notifications(body: ReadBody) -> dict:
+        return svc().mark_read(body.project_id, body.ids)
+
     @app.post("/api/clock/next-day")
     def next_day() -> dict:
         return svc().next_day()

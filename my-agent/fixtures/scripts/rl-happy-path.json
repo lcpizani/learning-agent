@@ -419,17 +419,100 @@
      }
     ]
    }
+  ],
+  "mastery.script": [
+   {
+    "structured": {
+     "module_id": "${module_id}",
+     "situation": "Critique the abstract of a reinforcement learning paper on ${module_title}: state its claim and its main weakness.",
+     "persona": "A skeptical journal-club colleague",
+     "points_to_probe": [
+      "The paper's central claim",
+      "One concrete weakness or missing evidence",
+      "How the module's core idea applies"
+     ],
+     "pass_criteria": "States the claim accurately and names at least one specific, defensible weakness.",
+     "max_turns": 3
+    }
+   }
+  ],
+  "mastery.turn": [
+   {
+    "structured": {
+     "reply": "Time for a quick check on ${module_title}. Picture our journal club: here's an abstract claiming a new value-function method learns faster on Atari games. In your words, what is the paper's main claim?",
+     "done": false
+    }
+   },
+   {
+    "structured": {
+     "reply": "Good. Now be the skeptic: what is one weakness or piece of missing evidence you'd push back on?",
+     "done": false
+    }
+   },
+   {
+    "structured": {
+     "reply": "Thanks, that's everything I wanted to ask. I'll let you know how it went.",
+     "done": true
+    }
+   }
+  ],
+  "mastery.grade": [
+   {
+    "choose": [
+     {
+      "if_any": [
+       "don't know",
+       "dont know",
+       "no idea",
+       "not sure",
+       "pass",
+       "skip"
+      ],
+      "reply": {
+       "structured": {
+        "verdict": "fail",
+        "feedback": "You didn't yet state the paper's claim or a concrete weakness.",
+        "missed_points": [
+         "The paper's central claim",
+         "One concrete weakness or missing evidence"
+        ]
+       }
+      }
+     },
+     {
+      "reply": {
+       "structured": {
+        "verdict": "pass",
+        "feedback": "You stated the claim clearly and named a fair weakness.",
+        "missed_points": []
+       }
+      }
+     }
+    ]
+   }
+  ],
+  "change.review": [
+   {
+    "structured": {
+     "verdict": "pass",
+     "issues": []
+    }
+   }
   ]
  },
  "repeat_last": [
+  "change.review",
   "checkin.history",
   "checkin.question",
   "checkin.result",
+  "mastery.grade",
+  "mastery.script",
   "plan.review.read"
  ],
  "cycle": [
-  "plan.research",
+  "mastery.turn",
   "plan.draft",
+  "plan.research",
   "plan.review"
  ]
 }

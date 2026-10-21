@@ -30,6 +30,7 @@ from app.fixture_model import SCRIPTED_LABEL, Script, ScriptedChatModel, scenari
 from app.domain.changes import free_slots
 from app.graphs.common import AgentFailure, Runtime, call_structured
 from app.graphs import checkin as checkin_graph
+from app.graphs import mastery as mastery_graph
 from app.graphs.intake import build_intake_graph
 from app.graphs.plan_build import run_plan_build
 from app.schemas import (
@@ -38,6 +39,10 @@ from app.schemas import (
     CheckIn,
     ChatSession,
     ChatTurn,
+    ExtendModule,
+    ExtendPlan,
+    MasteryCheckSpec,
+    MasteryResult,
     Learner,
     LearnerSettings,
     Operation,
@@ -430,6 +435,73 @@ class LearningService:
             elif outcome["outcome"] == "proposal":
                 self.say(project, "system", "I've put that change in Proposals for you to accept, edit or dismiss.", "notice")
         self.new_session(project, "chat")
+
+    # Mastery checks
+
+    def _module(self, plan: Plan, module_id: str):
+        for module in versions.current_content(plan).modules:
+            if module.id == module_id:
+                return module
+        raise ServiceError(f"Module {module_id} is no longer in the plan.", 409)
+
+    def trigger_mastery(self, project: Project, trigger: DueTrigger) -> None:
+        plan = self.plan_of(project)
+        module = self._module(plan, trigger.module_id)
+        with variables(module_id=module.id, module_title=module.title):
+            spec = mastery_graph.write_script(self.runtime(), project_id=project.id, profile=plan.profile,
+                                              module=module, items=project.source_cache)
+            opening = mastery_graph.deliver(self.runtime(), project_id=project.id, profile=plan.profile, spec=spec,
+                                            transcript=[])
+        session = self.new_session(project, "mastery", module_id=module.id, spec=spec.model_dump_json())
+        self.say(project, "planner", opening.reply, "mastery")
+        self.trace.record("mastery_started", project_id=project.id, module_id=module.id, max_turns=spec.max_turns)
+
+    def _mastery_transcript(self, project: Project) -> list[tuple[str, str]]:
+        started = project.session.started_at
+        return [(m.role, m.text) for m in project.session.messages
+                if m.kind == "mastery" and m.role in ("learner", "planner") and m.at >= started]
+
+    def _chat_mastery(self, project: Project, message: str) -> None:
+        plan = self.plan_of(project)
+        ctx = project.session.context
+        spec = MasteryCheckSpec.model_validate_json(ctx["spec"])
+        module = self._module(plan, ctx["module_id"])
+        transcript = self._mastery_transcript(project)
+        learner_turns = sum(1 for role, _ in transcript if role == "learner")
+        learner_words = " ".join(text for role, text in transcript if role == "learner")
+        with variables(module_id=module.id, module_title=module.title, learner_message=learner_words):
+            if learner_turns < spec.max_turns:
+                turn = mastery_graph.deliver(self.runtime(), project_id=project.id, profile=plan.profile, spec=spec,
+                                             transcript=transcript)
+                self.say(project, "planner", turn.reply, "mastery")
+                if not turn.done:
+                    return
+                transcript = self._mastery_transcript(project)
+            result = mastery_graph.grade(self.runtime(), project_id=project.id, profile=plan.profile, spec=spec,
+                                         transcript=transcript)
+        plan.mastery_results.append(MasteryResult(module_id=module.id, verdict=result.verdict, feedback=result.feedback,
+                                                  graded_at=self.now()))
+        self.trace.record("mastery_graded", project_id=project.id, role="reviewer", module_id=module.id,
+                          verdict=result.verdict, missed_points=result.missed_points)
+        self.new_session(project, "chat")
+        if result.verdict == "pass":
+            self.say(project, "planner", f"You passed the check for “{module.title}”. {result.feedback}", "mastery")
+            return
+        self.say(project, "planner", f"Not quite there yet on “{module.title}”. {result.feedback} "
+                                     "I'd like to revisit this module with a couple of extra sessions.", "mastery")
+        self.propose_revisit(project, plan, module, result.missed_points)
+
+    def propose_revisit(self, project: Project, plan: Plan, module, missed: list[str]) -> dict[str, Any]:
+        ops: list[Operation] = [ExtendModule(module_id=module.id, sessions=2)]
+        try:
+            apply(versions.current_content(plan), ops, versions.context(plan, "planner", self.today()))
+        except ChangeError:
+            ops = [ExtendPlan(weeks=1), *ops]  # no free slot left: the revisit needs another week
+        reason = f"Revisit “{module.title}” after the mastery check" + (f": {'; '.join(missed)}" if missed else ".")
+        outcome = self.route_change(project, plan, ops, trigger="mastery", reason=reason)
+        if outcome["outcome"] == "proposal":
+            self.say(project, "system", "I've put the revisit in Proposals for you to accept, edit or dismiss.", "notice")
+        return outcome
 
     def mark_read(self, project_id: str, ids: list[str] | None) -> dict[str, Any]:
         with self.locked():

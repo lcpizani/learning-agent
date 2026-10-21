@@ -91,11 +91,11 @@
 
 ## 9. Mastery checks
 
-- [ ] 9.1 `graphs/mastery.py`: reviewer script, planner delivery turn by turn up to `max_turns`, reviewer grade
-- [ ] 9.2 Pass records a result; fail records it and produces an `extend_module` revisit proposal
-- [ ] 9.3 Tests: module end triggers the check; failed check leads to a revisit proposal; happy path from intake to the first mastery check
-- [ ] 9.4 Check: a module's end triggers a scripted check; a fail produces a revisit proposal
-- [ ] 9.5 Commit milestone 9
+- [x] 9.1 `graphs/mastery.py`: reviewer script, planner delivery turn by turn up to `max_turns`, reviewer grade
+- [x] 9.2 Pass records a result; fail records it and produces an `extend_module` revisit proposal
+- [x] 9.3 Tests: module end triggers the check; failed check leads to a revisit proposal; happy path from intake to the first mastery check
+- [x] 9.4 Check: a module's end triggers a scripted check; a fail produces a revisit proposal
+- [x] 9.5 Commit milestone 9
 
 ## 10. Journal and patterns
 

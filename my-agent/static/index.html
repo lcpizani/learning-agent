@@ -24,8 +24,8 @@
     </div>
   </header>
 
-  <nav class="tabs" aria-label="Views">
-    <button data-view="projects">Projects</button>
+  <nav class="tabs" id="project-tabs" aria-label="Views" hidden>
+    <button data-view="home" class="back">← All plans</button>
     <button data-view="chat">Chat</button>
     <button data-view="plan">Plan &amp; calendar</button>
     <button data-view="proposals">Proposals <span class="count" id="count-proposals" hidden></span></button>
@@ -39,7 +39,7 @@
   <div id="status" class="status" role="status" aria-live="polite" hidden></div>
 
   <main>
-    <section id="view-projects" class="view"></section>
+    <section id="view-home" class="view"></section>
     <section id="view-chat" class="view"></section>
     <section id="view-plan" class="view"></section>
     <section id="view-proposals" class="view"></section>

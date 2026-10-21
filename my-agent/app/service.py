@@ -553,6 +553,78 @@ class LearningService:
             self.say(project, "system", "I've put the revisit in Proposals for you to accept, edit or dismiss.", "notice")
         return outcome
 
+    # Module done checkbox (tracking, not a plan change: no new version)
+
+    CHECKBOX = "Marked done with the module checkbox"
+
+    def set_module_done(self, project_id: str, module_id: str, done: bool) -> dict[str, Any]:
+        with self.locked():
+            project = self.begin(project_id)
+            plan = self.plan_of(project)
+            module = self._module(plan, module_id)
+            if module.known:
+                raise ServiceError("This module is marked as known; there is nothing to tick off.", 409)
+            changed = 0
+            if done:
+                open_checkin = project.session.context.get("session_id") if project.session and project.session.flow == "checkin" else None
+                for session in module.sessions:
+                    if session.status == "done":
+                        continue
+                    session.status = "done"
+                    changed += 1
+                    existing = next((c for c in plan.checkins if c.session_id == session.id and not c.outcome), None)
+                    if existing:
+                        existing.outcome, existing.answer = "done", self.CHECKBOX
+                    else:
+                        plan.checkins.append(CheckIn(id=f"c-{uuid4().hex[:8]}", session_id=session.id, asked_at=self.now(),
+                                                     answer=self.CHECKBOX, outcome="done"))
+                if open_checkin in {s.id for s in module.sessions}:
+                    self.new_session(project, "chat")
+                    self.say(project, "system", f"Marked “{module.title}” done, so that check-in is answered.", "notice")
+            else:
+                ticked = {c.session_id for c in plan.checkins if c.answer == self.CHECKBOX}
+                for session in module.sessions:
+                    if session.id in ticked and session.status == "done":
+                        session.status = "moved" if session.moved_from else "scheduled"
+                        changed += 1
+                plan.checkins = [c for c in plan.checkins
+                                 if not (c.answer == self.CHECKBOX and c.session_id in {s.id for s in module.sessions})]
+            self.trace.record("module_done", project_id=project.id, module_id=module.id, done=done, sessions=changed)
+            self.save_project(project)
+            return {"module_id": module.id, "done": done, "sessions_changed": changed}
+
+    def project_summary(self, project: Project) -> dict[str, Any]:
+        """What a home card shows: state, progress, next session and what needs attention."""
+        plan = project.plans.get(project.active_plan_id) if project.active_plan_id else None
+        summary: dict[str, Any] = {
+            "id": project.id, "title": project.title, "state": project.state,
+            "updated_at": project.last_learner_activity_at.isoformat(), "awaiting": project.awaiting,
+            "progress": None, "next_session": None,
+            "attention": {"proposals": 0, "checkin": False, "mastery": False, "intake": False,
+                          "unread": len(notifications.unread(project))},
+        }
+        flow = project.session.flow if project.session else None
+        summary["attention"].update(checkin=flow == "checkin", mastery=flow == "mastery", intake=flow == "intake")
+        if plan is None:
+            return summary
+        summary["attention"]["proposals"] = len(versions.pending(plan))
+        summary["topic"] = plan.profile.topic
+        if plan.versions:
+            content = versions.current_content(plan)
+            sessions = [s for m in content.modules for s in m.sessions if s.status != "skipped"]
+            modules = [m for m in content.modules if m.sessions or m.known]
+            finished = [m for m in modules if m.known or (m.sessions and all(s.status == "done" for s in m.sessions))]
+            summary["progress"] = {
+                "sessions_done": sum(1 for s in sessions if s.status == "done"), "sessions": len(sessions),
+                "modules_done": len(finished), "modules": len(modules),
+            }
+            upcoming = sorted(((s, m) for m in content.modules for s in m.sessions
+                               if s.status in ("scheduled", "moved") and s.date >= self.today()), key=lambda x: x[0].date)
+            if upcoming:
+                s, m = upcoming[0]
+                summary["next_session"] = {"date": s.date.isoformat(), "module": m.title, "minutes": s.minutes}
+        return summary
+
     # Journal and patterns
 
     def _session_transcript(self, project: Project) -> list[tuple[str, str]]:
@@ -1065,8 +1137,7 @@ class LearningService:
                     "approval_rules": learner.approval_rules.model_dump(mode="json"),
                     "preset_label": rules.PRESET_LABELS.get(learner.approval_rules.preset or "", "Custom rules"),
                 },
-                "projects": [{"id": p.id, "title": p.title, "state": p.state, "updated_at": p.last_learner_activity_at.isoformat()}
-                             for p in projects],
+                "projects": [self.project_summary(p) for p in projects],
                 "project": self.project_view(chosen) if chosen else None,
                 "trace_seq": self.trace.last_seq,
             }

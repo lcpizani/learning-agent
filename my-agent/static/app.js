@@ -3,7 +3,7 @@
 // Learning Agent dashboard: one page, nine views, a small JSON API.
 // All text is inserted as text nodes, never as HTML.
 
-const VIEWS = ["projects", "chat", "plan", "proposals", "history", "journal", "away", "settings", "trace"];
+const VIEWS = ["home", "chat", "plan", "proposals", "history", "journal", "away", "settings", "trace"];
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_LABEL = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 const FLOW_LABEL = { intake: "Intake interview", chat: "Chat", checkin: "Check-in", mastery: "Mastery check", ending: "Plan wrap-up", rebuild: "Rebuilding" };
@@ -11,7 +11,7 @@ const DISMISS_REASONS = ["already done", "not needed", "prefer the current plan"
 
 const app = {
   state: null,
-  view: "projects",
+  view: "home",
   projectId: null,
   busy: false,
   trace: [],
@@ -124,7 +124,8 @@ async function refresh() {
 }
 
 function select(view) {
-  app.view = VIEWS.includes(view) ? view : "projects";
+  app.view = VIEWS.includes(view) ? view : "home";
+  if (app.view !== "home" && !project() && !["settings", "trace"].includes(app.view)) app.view = "home";
   remember("view", app.view);
   if (location.hash !== "#" + app.view) history.replaceState(null, "", "#" + app.view);
   render();
@@ -138,8 +139,10 @@ function select(view) {
 
 function renderHeader() {
   const s = app.state;
-  const p = project();
-  document.getElementById("project-title").textContent = p ? p.title : "No project yet";
+  const inside = app.view !== "home";
+  const p = inside ? project() : null;
+  document.getElementById("project-title").textContent = p ? p.title : "All plans";
+  document.getElementById("project-tabs").hidden = !inside;
   const chip = document.getElementById("project-state");
   chip.hidden = !p;
   if (p) { chip.textContent = p.state.replace("_", " "); chip.className = "chip " + p.state; }
@@ -165,62 +168,95 @@ function render() {
     const el = document.getElementById("view-" + view);
     el.classList.toggle("shown", view === app.view);
   }
-  const renderers = { projects: renderProjects, chat: renderChat, plan: renderPlan, proposals: renderProposals,
+  const renderers = { home: renderHome, chat: renderChat, plan: renderPlan, proposals: renderProposals,
     away: renderAway, trace: renderTrace };
   if (renderers[app.view]) renderers[app.view](document.getElementById("view-" + app.view));
 }
 
 function noProject(el, text) {
   el.replaceChildren(h("div", { class: "card" }, h("p", {}, text || "Start a project first."),
-    h("button", { class: "button", onclick: () => select("projects") }, "Go to Projects")));
+    h("button", { class: "button", onclick: () => select("home") }, "Go to all plans")));
 }
 
-// Projects
+// Home: every plan as a card; clicking one opens its dashboard
 
-function renderProjects(el) {
+async function openProject(id, view) {
+  app.projectId = id;
+  await refresh();
+  select(view || (plan() && plan().content ? "plan" : "chat"));
+}
+
+function planCard(entry) {
+  const progress = entry.progress;
+  const pct = progress && progress.sessions ? Math.round((100 * progress.sessions_done) / progress.sessions) : 0;
+  const a = entry.attention;
+  const chips = [];
+  const jump = (label, view) => h("button", { onclick: (e) => { e.stopPropagation(); openProject(entry.id, view); } }, label);
+  if (a.intake) chips.push(jump("Interview in progress", "chat"));
+  if (a.checkin) chips.push(jump("Check-in waiting", "chat"));
+  if (a.mastery) chips.push(jump("Mastery check open", "chat"));
+  if (entry.awaiting) chips.push(jump(entry.awaiting === "updates_choice" ? "Choose updates" : "Plan ended: what next?", "chat"));
+  if (a.proposals) chips.push(jump(`${a.proposals} proposal${a.proposals > 1 ? "s" : ""}`, "proposals"));
+  if (a.unread) chips.push(jump(`${a.unread} update${a.unread > 1 ? "s" : ""}`, "away"));
+  const actions = h("div", { class: "row", onclick: (e) => e.stopPropagation() }, lifecycleButtons(entry, false));
+  const card = h("article", { class: "card plan-card", tabindex: 0, role: "link", "aria-label": `Open ${entry.title}`,
+      onclick: () => openProject(entry.id),
+      onkeydown: (e) => { if (e.key === "Enter" && e.target === card) openProject(entry.id); } },
+    h("div", { class: "row spread" }, h("h3", {}, entry.title), h("span", { class: "chip " + entry.state }, entry.state.replace("_", " "))),
+    progress ? h("div", { class: "stack" },
+      h("div", { class: "bar", role: "progressbar", "aria-valuenow": pct, "aria-valuemin": 0, "aria-valuemax": 100 }, h("span", { style: `width:${pct}%` })),
+      h("p", { class: "small muted" }, `${progress.sessions_done}/${progress.sessions} sessions · ${progress.modules_done}/${progress.modules} modules done`))
+      : h("p", { class: "small muted" }, a.proposals ? "Plan ready to review" : "Setting up the plan"),
+    h("p", { class: "small" }, entry.next_session
+      ? [h("strong", {}, "Next: "), `${fmtDate(entry.next_session.date)} · ${entry.next_session.module}`]
+      : h("span", { class: "muted" }, entry.state === "active" && progress ? "No upcoming sessions" : "")),
+    chips.length ? h("div", { class: "attention" }, chips) : null,
+    actions);
+  return card;
+}
+
+function renderHome(el) {
   const s = app.state;
   const input = h("textarea", { id: "new-topic", placeholder: "I want to learn reinforcement learning, to read research papers…", rows: 3 });
   const start = async () => {
     const message = input.value.trim();
     if (!message) return input.focus();
-    const result = await act("Starting your project", () => api("POST", "/api/projects", { message }));
+    const result = await act("Starting your plan", () => api("POST", "/api/projects", { message }));
     if (!result) return;
     if (result.declined) {
       app.declined = { message, reply: result.message };
       render();
     } else if (result.project_id) {
       app.declined = null;
-      app.projectId = result.project_id;
-      await refresh();
-      select("chat");
+      await openProject(result.project_id, "chat");
     } else if (result.error) {
       setStatus(result.error, "error");
     }
   };
+  const live = s.projects.filter((p) => p.state !== "archived");
+  const archived = s.projects.filter((p) => p.state === "archived");
   const children = [
-    h("div", { class: "card stack" },
-      h("h2", {}, "Start a project"),
-      h("p", { class: "muted" }, "Tell me what you want to learn and why. I'll ask a few questions, research real sources and propose a plan."),
-      input,
-      h("div", { class: "row" }, h("button", { class: "button", onclick: start }, "Start"))),
+    h("div", { class: "row spread home-head" },
+      h("div", {}, h("h2", {}, "Your plans"), h("p", { class: "muted" }, "Open a plan to see its chat, calendar, proposals and history.")),
+      h("div", { class: "row" },
+        h("button", { class: "button small quiet", onclick: () => select("settings") }, "Settings"),
+        h("button", { class: "button small quiet", onclick: () => select("trace") }, "Trace"))),
   ];
+  if (live.length) children.push(h("div", { class: "plans" }, live.map(planCard)));
+  else children.push(h("div", { class: "card" }, h("p", { class: "muted" }, "No plans yet. Start one below.")));
+  children.push(h("div", { class: "card stack" },
+    h("h2", {}, "Start a new plan"),
+    h("p", { class: "muted" }, "Tell me what you want to learn and why. I'll ask a few questions, research real sources and propose a plan."),
+    input,
+    h("div", { class: "row" }, h("button", { class: "button", onclick: start }, "Start"))));
   if (app.declined) {
     children.push(h("div", { class: "card stack" },
       h("div", { class: "msg learner" }, app.declined.message),
       h("div", { class: "msg planner" }, h("span", { class: "who" }, "Planner"), app.declined.reply)));
   }
-  const list = h("div", { class: "card stack" }, h("h2", {}, "Your projects"));
-  if (!s.projects.length) list.append(h("p", { class: "muted" }, "No projects yet."));
-  for (const entry of s.projects) {
-    const current = project() && project().id === entry.id;
-    list.append(h("div", { class: "row spread" },
-      h("div", {}, h("strong", {}, entry.title), " ", h("span", { class: "chip " + entry.state }, entry.state.replace("_", " "))),
-      h("div", { class: "row" },
-        current ? h("span", { class: "muted small" }, "Open") :
-          h("button", { class: "button small ghost", onclick: async () => { app.projectId = entry.id; await refresh(); select("plan"); } }, "Open"),
-        lifecycleButtons(entry, current))));
+  if (archived.length) {
+    children.push(h("h2", { style: "margin-top:8px" }, "Archived"), h("div", { class: "plans" }, archived.map(planCard)));
   }
-  children.push(list);
   el.replaceChildren(...children);
 }
 
@@ -307,9 +343,15 @@ function moduleCard(p, pl, m) {
   }
   const add = addOwnForm(m);
   const done = m.sessions.filter((s) => s.status === "done").length;
+  const allDone = m.sessions.length > 0 && done === m.sessions.length;
+  const box = m.known ? null : h("label", { class: "module-done", title: "Tick when you've finished this module" },
+    h("input", { type: "checkbox", checked: allDone, "aria-label": `Mark ${m.title} done`,
+      onchange: (e) => act(e.target.checked ? "Marking it done" : "Undoing", () =>
+        api("POST", `/api/projects/${p.id}/modules/${m.id}/done`, { done: e.target.checked })) }),
+    "Done");
   return h("div", { class: "card module" + (m.known ? " known" : "") },
     h("div", { class: "row spread" },
-      h("div", { class: "row" }, h("span", { class: "module-number" }, m.order), h("h3", {}, m.title)),
+      h("div", { class: "row" }, box, h("span", { class: "module-number" }, m.order), h("h3", {}, m.title)),
       h("div", { class: "row" },
         m.known ? h("span", { class: "tag" }, "known") : h("span", { class: "muted small" }, `${done}/${m.sessions.length} sessions done`),
         result ? h("span", { class: "tag " + (result.verdict === "pass" ? "agent" : "") }, `mastery: ${result.verdict}`) : null)),
@@ -746,18 +788,19 @@ hooks.lifecycleActions = (entry, current) => {
   const id = entry.id;
   const use = async (fn) => { app.projectId = id; await fn(); };
   const buttons = [];
+  const hasPlan = entry.progress !== undefined ? Boolean(entry.progress) : true;
   if (entry.state === "active") {
-    buttons.push(h("button", { class: "button small ghost", onclick: () => use(async () => { await post(`/api/projects/${id}/confident`, undefined, "Saving"); select("chat"); }) }, "I feel confident"));
+    if (hasPlan) buttons.push(h("button", { class: "button small ghost", onclick: () => use(async () => { await post(`/api/projects/${id}/confident`, undefined, "Saving"); await openProject(id, "chat"); }) }, "I feel confident"));
     buttons.push(h("button", { class: "button small quiet", onclick: () => use(() => {
       if (confirm("Archive this project? Its plan, history and journal are kept, and you can restart it any time.")) return post(`/api/projects/${id}/archive`, undefined, "Archiving");
     }) }, "Archive"));
   } else if (entry.state === "paused") {
-    buttons.push(h("button", { class: "button small", onclick: () => use(async () => { await post("/api/chat", { project_id: id, message: "I'm back!" }, "Welcome back"); select("chat"); }) }, "I'm back"));
+    buttons.push(h("button", { class: "button small", onclick: () => use(async () => { await post("/api/chat", { project_id: id, message: "I'm back!" }, "Welcome back"); await openProject(id, "chat"); }) }, "I'm back"));
   } else if (entry.state === "radar_only") {
     buttons.push(h("button", { class: "button small ghost", onclick: () => use(() => post(`/api/projects/${id}/radar`, undefined, "Looking for new material")) }, "What's new"));
     buttons.push(h("button", { class: "button small quiet", onclick: () => use(() => act("Turning updates off", () => api("PUT", "/api/settings", { projects: { [id]: { radar_on: false } } }))) }, "Turn updates off"));
   } else if (entry.state === "archived") {
-    buttons.push(h("button", { class: "button small", onclick: () => use(async () => { await post(`/api/projects/${id}/restart`, undefined, "Restarting"); select("proposals"); }) }, "Restart"));
+    buttons.push(h("button", { class: "button small", onclick: () => use(async () => { await post(`/api/projects/${id}/restart`, undefined, "Restarting"); await openProject(id); }) }, "Restart"));
   }
   return buttons;
 };
@@ -796,7 +839,7 @@ document.getElementById("next-day").addEventListener("click", async () => {
   if (result) {
     const ran = result.ran.length ? `Ran: ${[...new Set(result.ran)].join(", ").replace(/_/g, " ")}.` : "Nothing was due.";
     setStatus(`It's now ${fmtDate(result.today)}. ${ran}`);
-    if (result.ran.some((k) => ["checkin", "mastery", "plan_end"].includes(k))) select("chat");
+    if (app.view !== "home" && result.ran.some((k) => ["checkin", "mastery", "plan_end"].includes(k))) select("chat");
   }
 });
 window.addEventListener("hashchange", () => select(location.hash.slice(1)));
@@ -804,5 +847,6 @@ window.addEventListener("hashchange", () => select(location.hash.slice(1)));
 (async function start() {
   app.projectId = remember("project");
   try { await refresh(); } catch (error) { setStatus(error.message, "error"); return; }
-  select(location.hash.slice(1) || remember("view") || (app.state.project ? "chat" : "projects"));
+  const saved = location.hash.slice(1) || remember("view");
+  select(saved && saved !== "projects" ? saved : "home");
 })();

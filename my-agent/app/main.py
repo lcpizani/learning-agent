@@ -48,6 +48,10 @@ class UpdatesBody(BaseModel):
     wants_updates: bool
 
 
+class DoneBody(BaseModel):
+    done: bool
+
+
 class ExtendBody(BaseModel):
     weeks: int = Field(default=2, ge=1, le=26)
 
@@ -163,6 +167,10 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
     @app.put("/api/settings")
     def put_settings(body: dict[str, Any]) -> dict:
         return svc().put_settings(body)
+
+    @app.post("/api/projects/{project_id}/modules/{module_id}/done")
+    def module_done(project_id: str, module_id: str, body: DoneBody) -> dict:
+        return svc().set_module_done(project_id, module_id, body.done)
 
     @app.post("/api/projects/{project_id}/confident")
     def confident(project_id: str) -> dict:

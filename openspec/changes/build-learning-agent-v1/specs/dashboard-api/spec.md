@@ -38,3 +38,17 @@ The dashboard SHALL be clean and calm, use Montserrat (with `OFL.txt` kept), and
 #### Scenario: Phone width
 - **WHEN** the page is viewed at 375 px wide
 - **THEN** there is no horizontal page scroll
+
+### Requirement: Home dashboard of all plans
+Owner addition (Oct 21). The first page SHALL list every project as a card showing its state and lifecycle actions, the next session, progress (sessions and modules done) and what needs attention (pending proposals, an open check-in, unread updates), with archived projects in their own section. Clicking a card SHALL open that project's dashboard.
+
+#### Scenario: Open a plan from home
+- **WHEN** the learner has two projects and clicks one card
+- **THEN** that project's dashboard opens on Plan and calendar
+
+### Requirement: Module done checkbox
+Owner addition (Oct 21). Each module SHALL have a checkbox. Ticking it SHALL mark the module's pending and missed sessions done and record answered check-ins for them, closing an open check-in for one of them; it is tracking, so it creates no plan version. Unticking SHALL undo only what the checkbox did. A ticked module is finished, so its mastery check becomes due when tracking is on.
+
+#### Scenario: Tick a module
+- **WHEN** the learner ticks module 1 before its sessions happen
+- **THEN** its sessions are done, no check-in is asked for them, and its mastery check is due

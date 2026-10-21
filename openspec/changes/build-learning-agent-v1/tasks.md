@@ -122,3 +122,10 @@
 - [ ] 12.3 Run one complete session through the development gateway with live sources: intake, plan proposal, accept, Next day, check-in
 - [ ] 12.4 Report what ran in development mode, with any failures pasted as they are; owner books the call with Adi
 - [ ] 12.5 Commit milestone 12
+
+## 13. Owner additions (Oct 21)
+
+- [x] 13.1 Module done checkbox: endpoint, tracking without a new version, undo, mastery due on completion
+- [x] 13.2 Per-project summaries in GET /api/state (state, next session, progress, attention)
+- [x] 13.3 Home dashboard of all plans; clicking a plan opens its dashboard
+- [x] 13.4 Tests and a browser check; commit

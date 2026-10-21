@@ -70,9 +70,20 @@ def checkin_due(session_date: date, now_local: datetime, checkin_hour: int) -> b
 
 
 def _module_finished(module: Module, today: date) -> bool:
+    """Every session is resolved: done (even early, by the learner's checkbox), or missed or skipped once its day passed."""
     return bool(module.sessions) and all(
-        s.status not in PENDING_STATUSES and s.date < today for s in module.sessions
+        s.status == "done" or (s.status not in PENDING_STATUSES and s.date < today) for s in module.sessions
     )
+
+
+def completed_at(plan: Plan, module: Module) -> datetime:
+    """When the module was finished: the latest check-in on its sessions, else its last session day."""
+    ids = {s.id for s in module.sessions}
+    times = [c.asked_at for c in plan.checkins if c.session_id in ids and c.outcome]
+    if times:
+        return max(times)
+    last = max(s.date for s in module.sessions)
+    return datetime.combine(last, datetime.min.time(), tzinfo=UTC)
 
 
 def due_triggers(project: Project, learner: Learner, now: datetime) -> list[DueTrigger]:
@@ -101,15 +112,16 @@ def due_triggers(project: Project, learner: Learner, now: datetime) -> list[DueT
         for module in content.modules:
             if module.known or not _module_finished(module, today):
                 continue
-            last = max(s.date for s in module.sessions)
-            graded = [r for r in plan.mastery_results if r.module_id == module.id and r.graded_at.date() > last]
+            finished = completed_at(plan, module)
+            graded = [r for r in plan.mastery_results if r.module_id == module.id and r.graded_at >= finished]
             if not graded:
                 due.append(DueTrigger("mastery", project.id, module_id=module.id))
         sessions = all_sessions(content)
         if (
             sessions
             and not plan.ending_prompted
-            and all(s.status not in PENDING_STATUSES and s.date < today for s in sessions)
+            and all(s.status not in PENDING_STATUSES for s in sessions)
+            and max(s.date for s in sessions) < today
             and not any(t.kind in ("checkin", "mastery") for t in due)
         ):
             due.append(DueTrigger("plan_end", project.id))

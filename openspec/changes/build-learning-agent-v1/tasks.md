@@ -47,11 +47,11 @@
 
 ## 4. Skills
 
-- [ ] 4.1 Write the six planner skills
-- [ ] 4.2 Write `reviewer-plan.md` and `reviewer-examiner.md`
-- [ ] 4.3 Write the four focus skills and `scope.md`
-- [ ] 4.4 Test that each file exists and covers its required points; check: skills test passes
-- [ ] 4.5 Commit milestone 4
+- [x] 4.1 Write the six planner skills
+- [x] 4.2 Write `reviewer-plan.md` and `reviewer-examiner.md`
+- [x] 4.3 Write the four focus skills and `scope.md`
+- [x] 4.4 Test that each file exists and covers its required points; check: skills test passes
+- [x] 4.5 Commit milestone 4
 
 ## 5. Intake graph
 

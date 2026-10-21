@@ -498,13 +498,61 @@
      "issues": []
     }
    }
+  ],
+  "chat": [
+   {
+    "structured": {
+     "reply": "Good question. The Bellman equation says a state's value is the reward you get now plus the discounted value of where you land next. Want a worked example in our next session?",
+     "change_set": [],
+     "reason": ""
+    }
+   }
+  ],
+  "journal.write": [
+   {
+    "structured": {
+     "discussed": "We talked about: ${learner_message}",
+     "hard_points": "The Bellman equation still feels abstract.",
+     "pace": "About right"
+    }
+   }
+  ],
+  "journal.patterns": [
+   {
+    "choose": [
+     {
+      "if_var": {
+       "recent_already_done": "yes"
+      },
+      "reply": {
+       "structured": {
+        "add": [
+         "Often catches up on a missed session within a day, so moves are often not needed."
+        ],
+        "update": []
+       }
+      }
+     },
+     {
+      "reply": {
+       "structured": {
+        "add": [],
+        "update": []
+       }
+      }
+     }
+    ]
+   }
   ]
  },
  "repeat_last": [
   "change.review",
+  "chat",
   "checkin.history",
   "checkin.question",
   "checkin.result",
+  "journal.patterns",
+  "journal.write",
   "mastery.grade",
   "mastery.script",
   "plan.review.read"

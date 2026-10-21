@@ -717,6 +717,15 @@ function renderTrace(el) {
     }) : [h("p", { class: "muted" }, "No events yet.")]));
 }
 
+// End session (writes the journal entry)
+
+hooks.endSessionButton = (p) => {
+  const s = p.session;
+  if (!s || s.flow !== "chat" || !s.messages.some((m) => m.role === "learner" && m.at >= s.started_at)) return null;
+  return h("button", { class: "button small quiet", onclick: () => act("Saving what we covered",
+    () => api("POST", "/api/chat/end", { project_id: p.id })) }, "End session");
+};
+
 // Start
 
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => select(b.dataset.view)));

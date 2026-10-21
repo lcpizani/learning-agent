@@ -160,6 +160,14 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
     def put_settings(body: dict[str, Any]) -> dict:
         return svc().put_settings(body)
 
+    @app.post("/api/chat/end")
+    def end_chat(body: ProjectRef) -> dict:
+        return svc().end_session(body.project_id)
+
+    @app.get("/api/projects/{project_id}/journal")
+    def journal(project_id: str) -> dict:
+        return svc().journal(project_id)
+
     @app.post("/api/notifications/read")
     def read_notifications(body: ReadBody) -> dict:
         return svc().mark_read(body.project_id, body.ids)

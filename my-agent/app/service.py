@@ -30,6 +30,7 @@ from app.fixture_model import SCRIPTED_LABEL, Script, ScriptedChatModel, scenari
 from app.domain.changes import free_slots
 from app.graphs.common import AgentFailure, Runtime, call_structured
 from app.graphs import checkin as checkin_graph
+from app.graphs import journal as journal_graph
 from app.graphs import mastery as mastery_graph
 from app.graphs.intake import build_intake_graph
 from app.graphs.plan_build import run_plan_build
@@ -39,6 +40,8 @@ from app.schemas import (
     CheckIn,
     ChatSession,
     ChatTurn,
+    JournalEntry,
+    Pattern,
     ExtendModule,
     ExtendPlan,
     MasteryCheckSpec,
@@ -62,6 +65,8 @@ from app.trace import Trace
 
 OPS = TypeAdapter(list[Operation])
 MAX_SESSION_MESSAGES = 200
+IDLE_SESSION = timedelta(minutes=30)
+JOURNAL_IN_CONTEXT = 3
 
 
 class ServiceError(ValueError):
@@ -315,6 +320,14 @@ class LearningService:
 
     def chat_context(self, project: Project, plan: Plan | None) -> str:
         lines = [f"Today is {self.today().isoformat()}."]
+        recent = project.journal[-JOURNAL_IN_CONTEXT:]
+        if recent:
+            lines.append("Last journal entries (oldest first):\n" + "\n".join(
+                f"- {e.date}: discussed {e.discussed}; felt hard: {e.hard_points or 'nothing noted'}; pace: {e.pace or 'not noted'}"
+                for e in recent))
+        patterns = self.load_learner().patterns
+        if patterns:
+            lines.append("Learner patterns: " + "; ".join(p.text for p in patterns))
         if plan:
             lines.append("Profile:\n" + plan.profile.model_dump_json())
             if plan.versions:
@@ -343,9 +356,11 @@ class LearningService:
     def run_due(self) -> list[DueTrigger]:
         learner = self.load_learner()
         projects = self.all_projects()
+        now = self.clock(learner).now()
+        idle = self.end_idle_sessions(projects, now)
         runner = TriggerRunner(self, {p.id: p for p in projects})
-        ran = evaluate_due(self.clock(learner).now(), learner, projects, runner)
-        for project in runner.touched.values():
+        ran = evaluate_due(now, self.load_learner(), projects, runner)
+        for project in {p.id: p for p in [*idle, *runner.touched.values()]}.values():
             self.save_project(project)
         return ran
 
@@ -502,6 +517,90 @@ class LearningService:
         if outcome["outcome"] == "proposal":
             self.say(project, "system", "I've put the revisit in Proposals for you to accept, edit or dismiss.", "notice")
         return outcome
+
+    # Journal and patterns
+
+    def _session_transcript(self, project: Project) -> list[tuple[str, str]]:
+        if project.session is None:
+            return []
+        return [(m.role, m.text) for m in project.session.messages
+                if m.role in ("learner", "planner") and m.at >= project.session.started_at]
+
+    def _end_session(self, project: Project, reason: str) -> JournalEntry | None:
+        """Write the journal entry and update patterns, then start a fresh, empty chat."""
+        transcript = self._session_transcript(project)
+        if not any(role == "learner" for role, _ in transcript):
+            return None
+        rt = self.runtime()
+        learner_words = " ".join(text for role, text in transcript if role == "learner")[:400]
+        with variables(learner_message=learner_words):
+            written = journal_graph.write_entry(rt, project_id=project.id, transcript=transcript)
+        entry = JournalEntry(date=self.today(), written_at=self.now(), **written.model_dump())
+        project.journal.append(entry)
+        self.trace.record("journal_written", project_id=project.id, reason=reason, **written.model_dump())
+        self._update_patterns(project)
+        now = self.now()
+        project.session = ChatSession(id=f"s-{uuid4().hex[:10]}", flow="chat", started_at=now, last_message_at=now)
+        self.say(project, "system", "Session ended. I saved what we covered in your journal.", "notice")
+        return entry
+
+    def _update_patterns(self, project: Project) -> None:
+        learner = self.load_learner()
+        plan = project.plans.get(project.active_plan_id) if project.active_plan_id else None
+        dismissed = [{"change": describe(p.change_set), "reason": p.dismissal_reason}
+                     for p in (plan.proposals if plan else []) if p.status == "dismissed"][-5:]
+        checkins = [{"session": c.session_id, "outcome": c.outcome, "answer": c.answer}
+                    for c in (plan.checkins if plan else []) if c.outcome][-5:]
+        evidence = {"recent_dismissals": dismissed, "recent_checkins": checkins}
+        already_done = sum(1 for d in dismissed if (d["reason"] or "").lower() == "already done")
+        with variables(recent_already_done="yes" if already_done >= 2 else "no"):
+            update = journal_graph.update_patterns(self.runtime(), project_id=project.id, evidence=evidence,
+                                                   patterns=[p.model_dump(mode="json") for p in learner.patterns])
+        existing = {p.text.strip().lower() for p in learner.patterns}
+        for text in update.add:
+            if text.strip() and text.strip().lower() not in existing:
+                learner.patterns.append(Pattern(id=f"pat-{uuid4().hex[:8]}", text=text.strip()[:300], source="journal",
+                                                created_at=self.now()))
+        for edit in update.update:
+            for pattern in learner.patterns:
+                if pattern.id == edit.id:
+                    pattern.text = edit.text.strip()[:300]
+        self.save_learner(learner)
+        self.trace.record("patterns_updated", project_id=project.id, added=update.add,
+                          updated=[u.model_dump() for u in update.update])
+
+    def end_session(self, project_id: str) -> dict[str, Any]:
+        with self.locked():
+            project = self.begin(project_id)
+            if project.session and project.session.flow not in ("chat",):
+                raise ServiceError("Finish the current conversation (check-in, mastery check or interview) first.", 409)
+            try:
+                entry = self._end_session(project, "end session button")
+            except BudgetExhausted:
+                self.say(project, "planner", ALLOWANCE_MESSAGE, "notice")
+                entry = None
+            except AgentFailure as error:
+                self.trace.record("run_failed", project_id=project.id, purpose="journal", error=str(error))
+                raise ServiceError(f"I couldn't write the journal entry: {error}", 502) from error
+            self.save_project(project)
+            return {"journal_entry": entry.model_dump(mode="json") if entry else None}
+
+    def end_idle_sessions(self, projects: list[Project], now: datetime) -> list[Project]:
+        """A chat session ends after 30 minutes idle; its journal entry is written then."""
+        ended = []
+        for project in projects:
+            session = project.session
+            if session and session.flow == "chat" and now - session.last_message_at >= IDLE_SESSION:
+                try:
+                    if self._end_session(project, "30 minutes idle"):
+                        ended.append(project)
+                except (AgentFailure, BudgetExhausted) as error:
+                    self.trace.record("run_failed", project_id=project.id, purpose="journal", error=str(error))
+        return ended
+
+    def journal(self, project_id: str) -> dict[str, Any]:
+        project = self.load_project(project_id)
+        return {"entries": [e.model_dump(mode="json") for e in project.journal]}
 
     def mark_read(self, project_id: str, ids: list[str] | None) -> dict[str, Any]:
         with self.locked():

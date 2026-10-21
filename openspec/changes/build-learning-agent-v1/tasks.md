@@ -99,12 +99,12 @@
 
 ## 10. Journal and patterns
 
-- [ ] 10.1 `graphs/journal.py`: `JournalWrite` at End session or 30 minutes idle, then `PatternUpdate`
-- [ ] 10.2 Chat graph context: plan, profile, upcoming sessions, last 3 journal entries; `ChatTurn` with optional change set
-- [ ] 10.3 `POST /api/chat/end`, `GET /api/projects/{id}/journal`, What we've covered view, editable patterns in Settings
-- [ ] 10.4 Tests: journal written at session end; last 3 entries loaded; pattern edit saved
-- [ ] 10.5 Check: ending a chat writes an entry; patterns appear in settings and are editable
-- [ ] 10.6 Commit milestone 10
+- [x] 10.1 `graphs/journal.py`: `JournalWrite` at End session or 30 minutes idle, then `PatternUpdate`
+- [x] 10.2 Chat graph context: plan, profile, upcoming sessions, last 3 journal entries; `ChatTurn` with optional change set
+- [x] 10.3 `POST /api/chat/end`, `GET /api/projects/{id}/journal`, What we've covered view, editable patterns in Settings
+- [x] 10.4 Tests: journal written at session end; last 3 entries loaded; pattern edit saved
+- [x] 10.5 Check: ending a chat writes an entry; patterns appear in settings and are editable
+- [x] 10.6 Commit milestone 10
 
 ## 11. Radar and lifecycle endings
 

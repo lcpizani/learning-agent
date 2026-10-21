@@ -501,11 +501,31 @@
   ],
   "chat": [
    {
-    "structured": {
-     "reply": "Good question. The Bellman equation says a state's value is the reward you get now plus the discounted value of where you land next. Want a worked example in our next session?",
-     "change_set": [],
-     "reason": ""
-    }
+    "choose": [
+     {
+      "if_any": [
+       "back",
+       "returned",
+       "hello again"
+      ],
+      "reply": {
+       "structured": {
+        "reply": "Good to have you back! Have a look at the catch-up plan in Proposals; once it's settled, we'll pick up where you left off.",
+        "change_set": [],
+        "reason": ""
+       }
+      }
+     },
+     {
+      "reply": {
+       "structured": {
+        "reply": "Good question. The Bellman equation says a state's value is the reward you get now plus the discounted value of where you land next. Want a worked example in our next session?",
+        "change_set": [],
+        "reason": ""
+       }
+      }
+     }
+    ]
    }
   ],
   "journal.write": [
@@ -543,6 +563,80 @@
      }
     ]
    }
+  ],
+  "intake.derived": [
+   {
+    "structured": {
+     "reply": "Great idea to go deeper. Which direction: deep RL for robotics, multi-agent RL, or RL theory? And is your weekly time the same?",
+     "done": false
+    }
+   },
+   {
+    "structured": {
+     "reply": "Deep reinforcement learning for robotics, same time and days, starting next Monday. I'll keep what you've already mastered as known. Researching the new plan now.",
+     "done": true,
+     "profile": {
+      "topic": "Deep reinforcement learning for robotics",
+      "breadth": "specific",
+      "subtopics": [],
+      "focus": "research",
+      "level": "intermediate",
+      "prior_knowledge": "Completed the foundations of reinforcement learning",
+      "goal": "Read and critique deep RL robotics papers",
+      "weekly_hours": 3,
+      "timeframe_weeks": 6,
+      "start_date": "${next_monday}",
+      "session_days": [
+       "mon",
+       "wed",
+       "fri"
+      ],
+      "session_minutes": 60
+     },
+     "proposed_rules": {
+      "preset": "small_stuff",
+      "custom": []
+     }
+    }
+   }
+  ],
+  "ending": [
+   {
+    "structured": {
+     "reply": "Your plan's last session has passed. How do you feel: confident with reinforcement learning now? If not yet, I can extend this plan by a couple of weeks or we can derive a new, more focused plan."
+    }
+   }
+  ],
+  "radar.triage": [
+   {
+    "structured": {
+     "additions": [
+      {
+       "item_id": "openalex:W7214164733",
+       "module_id": "m1",
+       "why": "A new companion workbook of exercises on RL's mathematical foundations."
+      },
+      {
+       "item_id": "openalex:W7214080680",
+       "module_id": "m2",
+       "why": "A recent overview of RL fundamentals that covers value-based methods."
+      },
+      {
+       "item_id": "openalex:W7220435671",
+       "module_id": "m3",
+       "why": "New work on stabilising policy gradients with scarce data, good for critique practice."
+      }
+     ]
+    }
+   }
+  ],
+  "radar.review": [
+   {
+    "structured": {
+     "verdict": "pass",
+     "issues": []
+    }
+   }
   ]
  },
  "repeat_last": [
@@ -551,13 +645,18 @@
   "checkin.history",
   "checkin.question",
   "checkin.result",
+  "ending",
+  "intake.scope",
   "journal.patterns",
   "journal.write",
   "mastery.grade",
   "mastery.script",
-  "plan.review.read"
+  "plan.review.read",
+  "radar.review",
+  "radar.triage"
  ],
  "cycle": [
+  "intake.derived",
   "mastery.turn",
   "plan.draft",
   "plan.research",

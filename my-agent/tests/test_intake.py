@@ -113,10 +113,12 @@ def test_second_invalid_output_fails_honestly():
 
 
 def test_derived_plan_asks_only_what_changed():
-    rt, model, _ = runtime(scripted_intake([
+    script = scripted_intake([])
+    script["replies"]["intake.derived"] = [
         {"structured": {"reply": "What would you like to focus on next?", "done": False}},
         {"structured": {"reply": "Deep RL for robotics it is.", "done": True, "profile": PROFILE, "proposed_rules": {"preset": "small_stuff"}}},
-    ]))
+    ]
+    rt, model, _ = runtime(script)
     graph = build_intake_graph(rt)
     result = run(graph, {"project_id": "p1", "first_message": "Go deeper into robotics", "derived_from": {"topic": "RL"}})
     assert interrupted(result) == "What would you like to focus on next?"

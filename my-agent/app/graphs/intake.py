@@ -68,7 +68,8 @@ def build_intake_graph(rt: Runtime):
 
     def ask(state: IntakeState) -> dict:
         turn = call_structured(
-            rt, project_id=state["project_id"], role="planner", purpose="intake.turn",
+            rt, project_id=state["project_id"], role="planner",
+            purpose="intake.derived" if state.get("derived_from") else "intake.turn",
             skills=["planner-core", "planner-intake", "scope"], context=_context(rt, state),
             messages=state.get("planner_messages", []), schema=IntakeTurn, validate=check_turn,
         )

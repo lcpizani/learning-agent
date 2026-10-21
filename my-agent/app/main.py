@@ -48,6 +48,10 @@ class UpdatesBody(BaseModel):
     wants_updates: bool
 
 
+class ExtendBody(BaseModel):
+    weeks: int = Field(default=2, ge=1, le=26)
+
+
 class DeriveBody(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
 
@@ -159,6 +163,34 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
     @app.put("/api/settings")
     def put_settings(body: dict[str, Any]) -> dict:
         return svc().put_settings(body)
+
+    @app.post("/api/projects/{project_id}/confident")
+    def confident(project_id: str) -> dict:
+        return svc().confident(project_id)
+
+    @app.post("/api/projects/{project_id}/updates")
+    def updates(project_id: str, body: UpdatesBody) -> dict:
+        return svc().updates(project_id, body.wants_updates)
+
+    @app.post("/api/projects/{project_id}/archive")
+    def archive(project_id: str) -> dict:
+        return svc().archive(project_id)
+
+    @app.post("/api/projects/{project_id}/restart")
+    def restart(project_id: str) -> dict:
+        return svc().restart(project_id)
+
+    @app.post("/api/projects/{project_id}/extend")
+    def extend(project_id: str, body: ExtendBody | None = None) -> dict:
+        return svc().extend(project_id, body.weeks if body else 2)
+
+    @app.post("/api/projects/{project_id}/derive")
+    def derive(project_id: str, body: DeriveBody) -> dict:
+        return svc().derive(project_id, body.message)
+
+    @app.post("/api/projects/{project_id}/radar")
+    def radar(project_id: str) -> dict:
+        return svc().radar(project_id)
 
     @app.post("/api/chat/end")
     def end_chat(body: ProjectRef) -> dict:

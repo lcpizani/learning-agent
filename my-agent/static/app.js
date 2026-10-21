@@ -21,7 +21,7 @@ const app = {
 };
 
 // Extension points filled in by later sections of this file.
-const hooks = { lifecycleActions: null, endSessionButton: null };
+const hooks = { lifecycleActions: null, endSessionButton: null, chatChoices: null, planActions: null };
 
 // Helpers
 
@@ -252,6 +252,7 @@ function renderChat(el) {
   el.replaceChildren(h("div", { class: "card" },
     h("div", { class: "row spread" }, h("h2", {}, "Chat"), h("div", { class: "row" }, h("span", { class: "chip" }, flow), endSessionButton(p))),
     log,
+    hooks.chatChoices ? hooks.chatChoices(p) : null,
     h("div", { class: "composer" }, box, h("button", { class: "button", onclick: send }, "Send"))));
   log.scrollTop = log.scrollHeight;
 }
@@ -280,7 +281,7 @@ function renderPlan(el) {
       `${prof.session_days.map((d) => DAY_LABEL[d]).join(", ")}, ${prof.session_minutes} min · from ${fmtDate(prof.start_date)}`),
     h("p", {}, prof.goal));
   const modules = pl.content.modules.map((m) => moduleCard(p, pl, m));
-  el.replaceChildren(head, ...modules, calendarCard(pl));
+  el.replaceChildren(head, hooks.planActions ? hooks.planActions(p) : "", ...modules, calendarCard(pl));
 }
 
 function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
@@ -724,6 +725,67 @@ hooks.endSessionButton = (p) => {
   if (!s || s.flow !== "chat" || !s.messages.some((m) => m.role === "learner" && m.at >= s.started_at)) return null;
   return h("button", { class: "button small quiet", onclick: () => act("Saving what we covered",
     () => api("POST", "/api/chat/end", { project_id: p.id })) }, "End session");
+};
+
+// Lifecycle: confident, updates, archive, restart, extend, derive, radar
+
+const post = (path, body, label) => act(label, () => api("POST", path, body));
+
+function deriveForm(p) {
+  const box = h("textarea", { rows: 2, placeholder: "What should the new, more focused plan be about?", "aria-label": "Focus of the new plan" });
+  return h("details", {}, h("summary", {}, "Derive a more focused plan"),
+    h("div", { class: "stack", style: "margin-top:8px" }, box,
+      h("button", { class: "button small", onclick: async () => {
+        if (!box.value.trim()) return box.focus();
+        await post(`/api/projects/${p.id}/derive`, { message: box.value.trim() }, "Starting the new plan");
+        select("chat");
+      } }, "Start the interview")));
+}
+
+hooks.lifecycleActions = (entry, current) => {
+  const id = entry.id;
+  const use = async (fn) => { app.projectId = id; await fn(); };
+  const buttons = [];
+  if (entry.state === "active") {
+    buttons.push(h("button", { class: "button small ghost", onclick: () => use(async () => { await post(`/api/projects/${id}/confident`, undefined, "Saving"); select("chat"); }) }, "I feel confident"));
+    buttons.push(h("button", { class: "button small quiet", onclick: () => use(() => {
+      if (confirm("Archive this project? Its plan, history and journal are kept, and you can restart it any time.")) return post(`/api/projects/${id}/archive`, undefined, "Archiving");
+    }) }, "Archive"));
+  } else if (entry.state === "paused") {
+    buttons.push(h("button", { class: "button small", onclick: () => use(async () => { await post("/api/chat", { project_id: id, message: "I'm back!" }, "Welcome back"); select("chat"); }) }, "I'm back"));
+  } else if (entry.state === "radar_only") {
+    buttons.push(h("button", { class: "button small ghost", onclick: () => use(() => post(`/api/projects/${id}/radar`, undefined, "Looking for new material")) }, "What's new"));
+    buttons.push(h("button", { class: "button small quiet", onclick: () => use(() => act("Turning updates off", () => api("PUT", "/api/settings", { projects: { [id]: { radar_on: false } } }))) }, "Turn updates off"));
+  } else if (entry.state === "archived") {
+    buttons.push(h("button", { class: "button small", onclick: () => use(async () => { await post(`/api/projects/${id}/restart`, undefined, "Restarting"); select("proposals"); }) }, "Restart"));
+  }
+  return buttons;
+};
+
+hooks.chatChoices = (p) => {
+  if (p.awaiting === "updates_choice") {
+    return h("div", { class: "card stack" }, h("h3", {}, "Keep receiving updates?"),
+      h("div", { class: "row" },
+        h("button", { class: "button", onclick: () => post(`/api/projects/${p.id}/updates`, { wants_updates: true }, "Saving") }, "Yes, keep me updated"),
+        h("button", { class: "button quiet", onclick: () => post(`/api/projects/${p.id}/updates`, { wants_updates: false }, "Archiving") }, "No, archive it")));
+  }
+  if (p.awaiting === "ending_choice") {
+    return h("div", { class: "card stack" }, h("h3", {}, "Your plan has ended. What next?"),
+      h("div", { class: "row" },
+        h("button", { class: "button", onclick: () => post(`/api/projects/${p.id}/confident`, undefined, "Saving") }, "I feel confident"),
+        h("button", { class: "button ghost", onclick: () => post(`/api/projects/${p.id}/extend`, { weeks: 2 }, "Extending") }, "Extend by 2 weeks")),
+      deriveForm(p));
+  }
+  return null;
+};
+
+hooks.planActions = (p) => {
+  if (!["active", "radar_only"].includes(p.state)) return "";
+  return h("div", { class: "card row spread" },
+    h("div", { class: "row" },
+      h("button", { class: "button small ghost", onclick: () => post(`/api/projects/${p.id}/radar`, undefined, "Looking for new material").then(() => select("away")) }, "What's new"),
+      p.state === "active" ? h("button", { class: "button small quiet", onclick: () => post(`/api/projects/${p.id}/extend`, { weeks: 2 }, "Proposing an extension") }, "Extend by 2 weeks") : null),
+    deriveForm(p));
 };
 
 // Start

@@ -30,7 +30,9 @@ from app.fixture_model import SCRIPTED_LABEL, Script, ScriptedChatModel, scenari
 from app.domain.changes import free_slots
 from app.graphs.common import AgentFailure, Runtime, call_structured
 from app.graphs import checkin as checkin_graph
+from app.graphs import endings as endings_graph
 from app.graphs import journal as journal_graph
+from app.graphs import radar as radar_graph
 from app.graphs import mastery as mastery_graph
 from app.graphs.intake import build_intake_graph
 from app.graphs.plan_build import run_plan_build
@@ -39,7 +41,9 @@ from app.schemas import (
     ChatMessage,
     CheckIn,
     ChatSession,
+    AddResource,
     ChatTurn,
+    Module,
     JournalEntry,
     Pattern,
     ExtendModule,
@@ -250,8 +254,13 @@ class LearningService:
         project.plans[plan.id] = plan
         project.plan_ids.append(plan.id)
         project.active_plan_id = plan.id
-        project.title = profile.topic
-        self.build_plan(project, plan, request=project.session.context.get("request", "The learner's first plan."))
+        if not plan.parent_plan_id:
+            project.title = profile.topic
+        keep = None
+        if plan.parent_plan_id:
+            parent = project.plans[plan.parent_plan_id]
+            keep = [{"module": m.title, "known": True} for m in self.completed_modules(parent)] + _learner_keep(parent)
+        self.build_plan(project, plan, request=project.session.context.get("request", "The learner's first plan."), keep=keep)
 
     def build_plan(self, project: Project, plan: Plan, *, request: str, keep: list[dict] | None = None) -> None:
         self.new_session(project, "chat")
@@ -267,9 +276,11 @@ class LearningService:
                                          "ask me to try again in the chat.", "notice")
             return
         plan.review_log.extend(ReviewRound.model_validate(r) for r in result["review_log"])
+        content = PlanContent.model_validate(result["content"])
+        if plan.parent_plan_id:
+            content = self.inherit_into(project, plan, content)
         proposal = versions.create_proposal(
-            plan, trigger="intake", reason=request, now=self.now(),
-            draft=PlanContent.model_validate(result["content"]), reviewed=True,
+            plan, trigger="intake", reason=request, now=self.now(), draft=content, reviewed=True,
         )
         notifications.notify(project, "proposal", "Your plan is ready to review.", self.now())
         lines = ["Your plan is ready. Open Proposals to accept it, edit it or tell me what to change."]
@@ -312,8 +323,9 @@ class LearningService:
         from langchain_core.messages import AIMessage, HumanMessage
 
         messages = [HumanMessage(content=m.text) if m.role == "learner" else AIMessage(content=m.text) for m in history]
-        turn = call_structured(self.runtime(), project_id=project.id, role="planner", purpose="chat",
-                               skills=["planner-core"], context=context, messages=messages, schema=ChatTurn)
+        with variables(learner_message=message):
+            turn = call_structured(self.runtime(), project_id=project.id, role="planner", purpose="chat",
+                                   skills=["planner-core"], context=context, messages=messages, schema=ChatTurn)
         self.say(project, "planner", turn.reply)
         if turn.change_set and plan and plan.versions:
             self.route_change(project, plan, turn.change_set, trigger="learner", reason=turn.reason or message)
@@ -351,7 +363,26 @@ class LearningService:
         return project
 
     def on_return(self, project: Project) -> None:
-        self.say(project, "planner", "Welcome back! Your project is active again.", "notice")
+        self.say(project, "planner", "Welcome back! Your project is active again; every date was stale, so I'm proposing a "
+                                     "catch-up plan that moves your remaining sessions forward from today.")
+        self.propose_catch_up(project)
+
+    def propose_catch_up(self, project: Project) -> dict[str, Any] | None:
+        plan = project.plans.get(project.active_plan_id) if project.active_plan_id else None
+        if plan is None or not plan.versions:
+            return None
+        ops = lifecycle.catch_up_ops(versions.current_content(plan), plan.profile, self.today())
+        if not ops:
+            return None
+        try:
+            outcome = self.route_change(project, plan, ops, trigger="catch_up",
+                                        reason="Catch-up: move every remaining session forward from today.")
+        except (AgentFailure, BudgetExhausted) as error:
+            self.trace.record("run_failed", project_id=project.id, purpose="catch_up", error=str(error))
+            return None
+        if outcome["outcome"] == "proposal":
+            self.say(project, "system", "The catch-up plan is waiting in Proposals.", "notice")
+        return outcome
 
     def run_due(self) -> list[DueTrigger]:
         learner = self.load_learner()
@@ -501,6 +532,10 @@ class LearningService:
         self.new_session(project, "chat")
         if result.verdict == "pass":
             self.say(project, "planner", f"You passed the check for “{module.title}”. {result.feedback}", "mastery")
+            due = {m.id for m in versions.current_content(plan).modules if not m.known and m.sessions}
+            if due <= {r.module_id for r in plan.mastery_results if r.verdict == "pass"}:
+                self.say(project, "planner", "You've passed every mastery check in this plan. When you feel confident, "
+                                             "press “I feel confident”.")
             return
         self.say(project, "planner", f"Not quite there yet on “{module.title}”. {result.feedback} "
                                      "I'd like to revisit this module with a couple of extra sessions.", "mastery")
@@ -602,6 +637,206 @@ class LearningService:
         project = self.load_project(project_id)
         return {"entries": [e.model_dump(mode="json") for e in project.journal]}
 
+    # Lifecycle: silence, confident, updates, archive, restart, extend, derive, plan end
+
+    def trigger_silence(self, project: Project, trigger: DueTrigger) -> None:
+        lifecycle.pause_for_silence(project)
+        self.new_session(project, "chat")  # an unanswered check-in or check closes with the pause
+        self.say(project, "planner", lifecycle.GOODBYE, "notice")
+        notifications.notify(project, "goodbye", lifecycle.GOODBYE, self.now())
+
+    def trigger_plan_end(self, project: Project, trigger: DueTrigger) -> None:
+        plan = self.plan_of(project)
+        passed = [r.module_id for r in plan.mastery_results if r.verdict == "pass"]
+        summary = f"Modules with a passed mastery check: {', '.join(passed) or 'none'}."
+        turn = endings_graph.ending_turn(self.runtime(), project_id=project.id, plan=plan, summary=summary)
+        plan.ending_prompted = True
+        project.awaiting = "ending_choice"
+        self.new_session(project, "chat")
+        self.say(project, "planner", turn.reply, "ending")
+
+    def _lifecycle(self, project_id: str, action) -> dict[str, Any]:
+        with self.locked():
+            project = self.begin(project_id)
+            try:
+                result = action(project) or {}
+            except lifecycle.LifecycleError as error:
+                raise ServiceError(str(error), 409) from error
+            self.save_project(project)
+            return {"state": project.state, **result}
+
+    def confident(self, project_id: str) -> dict[str, Any]:
+        def act(project: Project):
+            lifecycle.ask_about_updates(project)
+            self.say(project, "planner", "That's wonderful to hear. Do you still want updates on new papers and books "
+                                         "for this topic, or shall I archive the project?")
+        return self._lifecycle(project_id, act)
+
+    def updates(self, project_id: str, wants_updates: bool) -> dict[str, Any]:
+        def act(project: Project):
+            if project.awaiting != "updates_choice":
+                raise ServiceError("Press I feel confident first.", 409)
+            lifecycle.choose_updates(project, wants_updates)
+            self.say(project, "planner", "I'll keep an eye out for new material at your radar cadence." if wants_updates
+                     else "Archived. Your plan, its history and your journal are kept; restart any time.")
+        return self._lifecycle(project_id, act)
+
+    def archive(self, project_id: str) -> dict[str, Any]:
+        def act(project: Project):
+            lifecycle.archive(project)
+            self.say(project, "planner", "Archived. Everything is kept; you can restart this project any time.")
+        return self._lifecycle(project_id, act)
+
+    def restart(self, project_id: str) -> dict[str, Any]:
+        def act(project: Project):
+            lifecycle.restart(project, self.now())
+            self.say(project, "planner", "Welcome back! Since the dates are stale, I'm proposing a catch-up plan.")
+            return {"catch_up": self.propose_catch_up(project)}
+        return self._lifecycle(project_id, act)
+
+    def extend(self, project_id: str, weeks: int = 2) -> dict[str, Any]:
+        def act(project: Project):
+            if project.state != "active":
+                raise ServiceError("Only an active project can be extended.", 409)
+            plan = self.plan_of(project)
+            project.awaiting = None
+            outcome = self.route_change(project, plan, [ExtendPlan(weeks=weeks)], trigger="extension",
+                                        reason=f"The learner wants {weeks} more week(s) on this plan.")
+            if outcome["outcome"] == "rejected":
+                raise ServiceError(outcome["error"], 409)
+            self.say(project, "system", "The extension is waiting in Proposals." if outcome["outcome"] == "proposal"
+                     else "Extended the plan by your approval rules.", "notice")
+            return {"outcome": outcome}
+        return self._lifecycle(project_id, act)
+
+    def derive(self, project_id: str, message: str) -> dict[str, Any]:
+        message = (message or "").strip()
+        if not message:
+            raise ServiceError("Tell me what the new, more focused plan should be about.")
+        with self.locked():
+            project = self.begin(project_id)
+            if project.state not in ("active", "radar_only"):
+                raise ServiceError("Restart the project before deriving a new plan.", 409)
+            parent = self.plan_of(project)
+            if not parent.versions:
+                raise ServiceError("Accept a plan before deriving a new one.", 409)
+            project.awaiting = None
+            self.new_session(project, "intake", parent_plan_id=parent.id,
+                             request="A derived plan: go deeper. Keep the completed modules as known.")
+            self.say(project, "learner", message, "intake")
+            try:
+                result = build_intake_graph(self.runtime()).invoke(
+                    {"project_id": project.id, "first_message": message,
+                     "derived_from": parent.profile.model_dump(mode="json")}, self.thread(project))
+            except (AgentFailure, BudgetExhausted) as error:
+                self.new_session(project, "chat")
+                self.say(project, "planner", f"I couldn't start the new plan: {error}", "notice")
+                self.save_project(project)
+                return {"ok": False}
+            if result.get("declined"):
+                self.new_session(project, "chat")
+                self.say(project, "planner", result["decline_message"])
+            else:
+                self._after_intake_step(project, result)
+            self.save_project(project)
+            return {"ok": True, "declined": bool(result.get("declined"))}
+
+    def completed_modules(self, plan: Plan) -> list[Module]:
+        passed = {r.module_id for r in plan.mastery_results if r.verdict == "pass"}
+        done = []
+        for module in versions.current_content(plan).modules:
+            finished = module.sessions and all(s.status in ("done", "skipped") for s in module.sessions)
+            if module.known or module.id in passed or finished:
+                done.append(module)
+        return done
+
+    def inherit_into(self, project: Project, plan: Plan, content: PlanContent) -> PlanContent:
+        """A derived plan keeps the parent's completed modules as known, ahead of the new ones."""
+        parent = project.plans[plan.parent_plan_id]
+        completed = self.completed_modules(parent)
+        done_titles = {m.title for m in completed}
+        content = content.model_copy(deep=True)
+        for module in content.modules:  # a new module the learner already completed stays known
+            if module.title in done_titles:
+                module.known, module.sessions = True, []
+        titles = {m.title for m in content.modules}
+        ids = {m.id for m in content.modules}
+        known = []
+        for module in completed:
+            if module.title in titles:
+                continue
+            new_id = module.id if module.id not in ids else f"{module.id}-known"
+            known.append(module.model_copy(update={"id": new_id, "known": True, "sessions": [], "prerequisites": []}, deep=True))
+        modules = known + list(content.modules)
+        for order, module in enumerate(modules, start=1):
+            module.order = order
+        return content.model_copy(update={"modules": modules})
+
+    def finish_derive(self, project: Project, plan: Plan) -> None:
+        parent = project.plans.get(plan.parent_plan_id) if plan.parent_plan_id else None
+        if parent is None or parent.state == "archived":
+            return
+        plan.mastery_results = [*parent.mastery_results, *plan.mastery_results]
+        parent.state = "archived"
+        project.state = "active"
+        project.tracking_on = True
+        self.trace.record("plan_derived", project_id=project.id, parent=parent.id, plan=plan.id)
+
+    # Radar
+
+    def trigger_radar(self, project: Project, trigger: DueTrigger) -> None:
+        self.sweep(project)
+
+    def sweep(self, project: Project) -> dict[str, Any]:
+        plan = self.plan_of(project)
+        content = versions.current_content(plan)
+        since = (project.last_radar_at or self.now() - timedelta(days=30)).date()
+        toolbox = self.toolbox(project, plan)
+        candidates = radar_graph.search(toolbox, plan, content, since=since, seen=set(project.radar_log))
+        project.radar_log = [*project.radar_log, *(c["item_id"] for c in candidates)][-500:]
+        project.last_radar_at = self.now()
+        self.trace.record("radar_sweep", project_id=project.id, since=since.isoformat(), candidates=len(candidates))
+        if not candidates:
+            return {"added": 0, "proposed": 0}
+        rt = self.runtime()
+        triage = radar_graph.triage(rt, project_id=project.id, plan=plan, content=content, candidates=candidates)
+        additions = [a.model_dump() for a in triage.additions[:3]]
+        if not additions:
+            return {"added": 0, "proposed": 0}
+        review = radar_graph.quality(rt, project_id=project.id, plan=plan, additions=additions)
+        flagged = {i.target for i in review.issues}
+        self.trace.record("review_round", project_id=project.id, round=1, verdict=review.verdict,
+                          issues=[i.model_dump() for i in review.issues], change="radar additions")
+        added = proposed = 0
+        for addition in additions:
+            if addition["item_id"] in flagged:
+                continue
+            outcome = self.route_change(project, plan, [AddResource(module_id=addition["module_id"], item_id=addition["item_id"],
+                                                                    role="optional", note=addition["why"][:200])],
+                                        trigger="radar", reason=addition["why"], reviewed=True)
+            added += outcome["outcome"] == "auto_applied"
+            proposed += outcome["outcome"] == "proposal"
+        if added or proposed:
+            notifications.notify(project, "radar", f"Radar found {added + proposed} new item(s): {added} added by your rules, "
+                                                   f"{proposed} waiting in Proposals.", self.now())
+        return {"added": added, "proposed": proposed, "flagged": sorted(flagged)}
+
+    def radar(self, project_id: str) -> dict[str, Any]:
+        with self.locked():
+            project = self.begin(project_id)
+            if project.state not in ("active", "radar_only"):
+                raise ServiceError("The radar runs only for active or radar-only projects.", 409)
+            try:
+                result = self.sweep(project)
+            except BudgetExhausted:
+                self.say(project, "planner", ALLOWANCE_MESSAGE, "notice")
+                result = {"added": 0, "proposed": 0}
+            except AgentFailure as error:
+                self.trace.record("run_failed", project_id=project.id, purpose="radar", error=str(error))
+                raise ServiceError(f"The radar sweep failed: {error}", 502) from error
+            self.save_project(project)
+            return result
+
     def mark_read(self, project_id: str, ids: list[str] | None) -> dict[str, Any]:
         with self.locked():
             project = self.begin(project_id)
@@ -611,9 +846,13 @@ class LearningService:
 
     # Changes: validate, review if structural or radar, approval rules, then auto-apply or propose
 
+    def titles(self, project: Project) -> dict[str, str]:
+        return {item_id: item.title for item_id, item in project.source_cache.items()}
+
     def route_change(self, project: Project, plan: Plan, ops: list[Operation], *, trigger: Trigger, reason: str,
                      reviewed: bool = False) -> dict[str, Any]:
         now = self.now()
+        titles = self.titles(project)
         current = versions.current_content(plan)
         try:
             after = apply(current, ops, versions.context(plan, "planner", self.today()))
@@ -631,11 +870,11 @@ class LearningService:
                           rule=decision.rule, unmatched=decision.unmatched, change=describe(ops))
         if decision.auto:
             proposal, version = versions.auto_apply(plan, ops, rule=decision.rule, trigger=trigger, reason=reason,
-                                                    now=now, reviewed=reviewed, today=self.today())
+                                                    now=now, reviewed=reviewed, today=self.today(), titles=titles)
             notifications.notify(project, "auto_applied", f"{version.summary} (applied by your “{decision.rule}” rule).", now)
             return {"outcome": "auto_applied", "proposal_id": proposal.id, "version": version.number}
         proposal = versions.create_proposal(plan, trigger=trigger, reason=reason, now=now, change_set=ops, reviewed=reviewed)
-        notifications.notify(project, "proposal", f"New proposal: {describe(ops)}.", now)
+        notifications.notify(project, "proposal", f"New proposal: {describe(ops, titles)}.", now)
         return {"outcome": "proposal", "proposal_id": proposal.id}
 
     def review_change(self, project: Project, plan: Plan, ops: list[Operation], reason: str) -> bool:
@@ -667,13 +906,16 @@ class LearningService:
             ops = OPS.validate_python(ops_raw) if ops_raw is not None else None
             try:
                 proposal = versions.find_proposal(plan, proposal_id)
-                version = versions.accept(plan, proposal_id, now=self.now(), ops=ops, today=self.today())
+                version = versions.accept(plan, proposal_id, now=self.now(), ops=ops, today=self.today(),
+                                          titles=self.titles(project))
             except (versions.VersionError, ChangeError) as error:
                 raise ServiceError(str(error), 409) from error
             for item in learner_items(ops or [], self.now()):
                 project.source_cache[item.id] = item
             if proposal.draft is not None and project.last_radar_at is None:
                 project.last_radar_at = self.now()  # radar sweeps start counting from the accepted plan
+            if proposal.draft is not None and plan.parent_plan_id:
+                self.finish_derive(project, plan)
             self.trace.record("proposal_accepted", project_id=project.id, proposal_id=proposal_id, version=version.number,
                               edited=ops is not None)
             self.save_project(project)
@@ -722,7 +964,7 @@ class LearningService:
             plan = self.plan_of(project)
             ops = OPS.validate_python(ops_raw)
             try:
-                version = versions.learner_edit(plan, ops, now=self.now(), today=self.today())
+                version = versions.learner_edit(plan, ops, now=self.now(), today=self.today(), titles=self.titles(project))
             except (ChangeError, versions.VersionError) as error:
                 raise ServiceError(str(error), 409) from error
             for item in learner_items(ops, self.now()):
@@ -782,6 +1024,8 @@ class LearningService:
                         lifecycle.set_toggles(project, tracking_on=toggles.get("tracking_on"), radar_on=toggles.get("radar_on"))
                 except lifecycle.LifecycleError as error:
                     raise ServiceError(str(error), 409) from error
+                if project.state != "paused":
+                    project.last_learner_activity_at = self.now()  # changing a project's settings is learner activity
                 self.save_project(project)
             return self.get_settings()
 
@@ -849,7 +1093,7 @@ class LearningService:
         }
         for proposal in versions.pending(plan):
             entry = proposal.model_dump(mode="json")
-            entry["summary"] = "A new plan" if proposal.draft is not None else describe(proposal.change_set)
+            entry["summary"] = "A new plan" if proposal.draft is not None else describe(proposal.change_set, self.titles(project))
             entry["before"] = current.content.model_dump(mode="json") if current else None
             try:
                 entry["after"] = (proposal.draft if proposal.draft is not None else

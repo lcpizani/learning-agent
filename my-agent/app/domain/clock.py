@@ -85,7 +85,9 @@ def due_triggers(project: Project, learner: Learner, now: datetime) -> list[DueT
     plan = active_plan(project)
     now_local = local_now(now, learner.settings.timezone)
     today = now_local.date()
-    if plan and project.state == "active" and project.tracking_on:
+    # While a catch-up proposal waits for the learner, stale sessions get no check-ins or checks.
+    catching_up = plan is not None and any(p.status == "pending" and p.trigger == "catch_up" for p in plan.proposals)
+    if plan and project.state == "active" and project.tracking_on and not catching_up:
         content = plan.versions[-1].content
         asked = {c.session_id for c in plan.checkins}
         for module in content.modules:

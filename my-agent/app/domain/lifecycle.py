@@ -100,3 +100,43 @@ def set_toggles(project: Project, *, tracking_on: bool | None = None, radar_on: 
         project.tracking_on = tracking_on
     if radar_on is not None:
         project.radar_on = radar_on
+
+
+def catch_up_ops(content, profile, today):
+    """Move every pending session forward from today, in order, within the weekly capacity.
+
+    Returns the move_session operations, preceded by extend_plan when the
+    sessions no longer fit inside the timeframe.
+    """
+    from datetime import timedelta
+
+    from app.domain.changes import PENDING_STATUSES, plan_end, session_dates, sessions_per_week, week_start
+    from app.schemas import ExtendPlan, MoveSession
+
+    pending = sorted(
+        (s for m in content.modules for s in m.sessions if s.status in PENDING_STATUSES),
+        key=lambda s: (s.date, s.id),
+    )
+    if not pending or pending[0].date >= today:
+        return []
+    capacity = sessions_per_week(profile)
+    per_week: dict = {}
+    taken = {s.date for m in content.modules for s in m.sessions if s.status == "done" and s.date >= today}
+    slots = session_dates(profile, today, today + timedelta(days=7 * 60))
+    ops = []
+    last = today
+    for session in pending:
+        for day in slots:
+            week = week_start(day)
+            if day in taken or per_week.get(week, 0) >= capacity:
+                continue
+            per_week[week] = per_week.get(week, 0) + 1
+            last = day
+            if day != session.date:
+                ops.append(MoveSession(session_id=session.id, new_date=day))
+            break
+    end = plan_end(profile, content)
+    if last > end:
+        extra = -(-((last - end).days) // 7)
+        ops.insert(0, ExtendPlan(weeks=extra))
+    return ops

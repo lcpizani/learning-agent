@@ -105,7 +105,8 @@ def _pending(plan: Plan, proposal_id: str) -> Proposal:
     return proposal
 
 
-def accept(plan: Plan, proposal_id: str, *, now: datetime, ops: list[Operation] | None = None, today=None) -> PlanVersion:
+def accept(plan: Plan, proposal_id: str, *, now: datetime, ops: list[Operation] | None = None, today=None,
+           titles: dict[str, str] | None = None) -> PlanVersion:
     """Accept as is, or with the learner's edited operations."""
     proposal = _pending(plan, proposal_id)
     edited = ops is not None
@@ -120,7 +121,7 @@ def accept(plan: Plan, proposal_id: str, *, now: datetime, ops: list[Operation] 
         if not change_set:
             raise VersionError("An edited proposal needs at least one operation.")
         content = apply(current_content(plan), change_set, context(plan, "planner" if not edited else "learner", today))
-        summary = describe(change_set)
+        summary = describe(change_set, titles)
     version = add_version(
         plan, content, trigger=proposal.trigger, approval="edited" if edited else "accepted",
         summary=summary, reason=proposal.reason, change_set=change_set, now=now,
@@ -143,12 +144,13 @@ def dismiss(plan: Plan, proposal_id: str, reason: str) -> Proposal:
 
 
 def auto_apply(
-    plan: Plan, ops: list[Operation], *, rule: str, trigger: Trigger, reason: str, now: datetime, reviewed: bool = False, today=None
+    plan: Plan, ops: list[Operation], *, rule: str, trigger: Trigger, reason: str, now: datetime, reviewed: bool = False, today=None,
+    titles: dict[str, str] | None = None,
 ) -> tuple[Proposal, PlanVersion]:
     content = apply(current_content(plan), ops, context(plan, "planner", today))
     proposal = create_proposal(plan, trigger=trigger, reason=reason, now=now, change_set=ops, reviewed=reviewed)
     version = add_version(
-        plan, content, trigger=trigger, approval=f"rule:{rule}", summary=describe(ops),
+        plan, content, trigger=trigger, approval=f"rule:{rule}", summary=describe(ops, titles),
         reason=reason, change_set=ops, now=now,
     )
     proposal.status = "auto_applied"
@@ -156,11 +158,12 @@ def auto_apply(
     return proposal, version
 
 
-def learner_edit(plan: Plan, ops: list[Operation], *, now: datetime, reason: str = "", today=None) -> PlanVersion:
+def learner_edit(plan: Plan, ops: list[Operation], *, now: datetime, reason: str = "", today=None,
+                 titles: dict[str, str] | None = None) -> PlanVersion:
     """Learner edits skip review and rules and are never blocked by quality checks."""
     content = apply(current_content(plan), ops, context(plan, "learner", today))
     return add_version(
-        plan, content, trigger="learner", approval="learner_edit", summary=describe(ops),
+        plan, content, trigger="learner", approval="learner_edit", summary=describe(ops, titles),
         reason=reason, change_set=ops, now=now,
     )
 

@@ -1,0 +1,2014 @@
+{
+ "label": "Recorded from the live public API (no model calls); replayed in the scripted fixture.",
+ "recorded_on": "2026-10-21",
+ "recordings": [
+  {
+   "key": "GET api.openalex.org/works?filter=from_publication_date%3A%2A&per-page=3&search=Reinforcement+learning+Foundations&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships",
+   "url": "https://api.openalex.org/works?search=Reinforcement+learning+Foundations&per-page=3&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships&filter=from_publication_date%3A2026-09-01",
+   "status": 200,
+   "body": {
+    "meta": {
+     "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+     "count": 4859,
+     "db_response_time_ms": 96,
+     "page": 1,
+     "per_page": 3,
+     "groups_count": null,
+     "x_query": {
+      "oql": "get works where published since 2026-09-01\n  and full text has (Reinforcement learning Foundations)",
+      "x_new_oql": "get works since 2026-09-01 with (Reinforcement learning Foundations) in the full text",
+      "oqo": {
+       "get_rows": "works",
+       "filter_rows": [
+        {
+         "column_id": "from_publication_date",
+         "value": "2026-09-01"
+        },
+        {
+         "column_id": "fulltext.search",
+         "value": "Reinforcement learning Foundations",
+         "operator": "has"
+        }
+       ]
+      },
+      "url": "/works?filter=from_publication_date:2026-09-01,fulltext.search:Reinforcement learning Foundations&per_page=3"
+     },
+     "cost_usd": 0.001
+    },
+    "results": [
+     {
+      "id": "https://openalex.org/W7214164733",
+      "display_name": "Exercises in Mathematical Foundations for Reinforcement Learning: A Companion Workbook",
+      "publication_year": 2026,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.5281/zenodo.22945136",
+       "doi": "https://doi.org/10.5281/zenodo.22945136",
+       "is_oa": true,
+       "landing_page_url": "https://doi.org/10.5281/zenodo.22945136",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4306400562",
+        "display_name": "Zenodo (CERN European Organization for Nuclear Research)",
+        "issn_l": null,
+        "issn": null,
+        "is_oa": true,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/I67311998",
+        "host_organization_name": "European Organization for Nuclear Research",
+        "host_organization_lineage": [
+         "https://openalex.org/I67311998"
+        ],
+        "host_organization_lineage_names": [],
+        "type": "repository"
+       },
+       "license": "cc-by-nc",
+       "license_id": "https://openalex.org/licenses/cc-by-nc",
+       "version": null,
+       "is_accepted": false,
+       "is_published": false,
+       "raw_source_name": null,
+       "raw_type": "Book"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5134698879",
+         "display_name": "Salvador Tenorio",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Salvador, Tenorio",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W7207792679",
+      "display_name": "Mathematical Foundations for Reinforcement Learning: Learning-First Intuition Card Deck",
+      "publication_year": 2026,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.5281/zenodo.22264561",
+       "doi": "https://doi.org/10.5281/zenodo.22264561",
+       "is_oa": true,
+       "landing_page_url": "https://doi.org/10.5281/zenodo.22264561",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4306400562",
+        "display_name": "Zenodo (CERN European Organization for Nuclear Research)",
+        "issn_l": null,
+        "issn": null,
+        "is_oa": true,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/I67311998",
+        "host_organization_name": "European Organization for Nuclear Research",
+        "host_organization_lineage": [
+         "https://openalex.org/I67311998"
+        ],
+        "host_organization_lineage_names": [],
+        "type": "repository"
+       },
+       "license": null,
+       "license_id": null,
+       "version": null,
+       "is_accepted": false,
+       "is_published": false,
+       "raw_source_name": null,
+       "raw_type": "InteractiveResource"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5134698879",
+         "display_name": "Salvador Tenorio",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Tenorio, Salvador",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W7215082069",
+      "display_name": "Mathematical Foundations of Reinforcement Learning and Stochastic Control Systems",
+      "publication_year": 2026,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.53365/nrfhh.2673",
+       "doi": "https://doi.org/10.53365/nrfhh.2673",
+       "is_oa": false,
+       "landing_page_url": "https://doi.org/10.53365/nrfhh.2673",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4386622127",
+        "display_name": "Natural Resources for Human Health",
+        "issn_l": "2583-1194",
+        "issn": [
+         "2583-1194"
+        ],
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": null,
+        "host_organization_name": null,
+        "host_organization_lineage": [],
+        "host_organization_lineage_names": [],
+        "type": "journal"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": "Natural Resources for Human Health",
+       "raw_type": "journal-article"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5153813639",
+         "display_name": "S. Kousalya",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "S. Kousalya",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     }
+    ],
+    "group_by": []
+   }
+  },
+  {
+   "key": "GET api.openalex.org/works?filter=from_publication_date%3A%2A&per-page=3&search=Reinforcement+learning+Value-based+methods&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships",
+   "url": "https://api.openalex.org/works?search=Reinforcement+learning+Value-based+methods&per-page=3&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships&filter=from_publication_date%3A2026-09-01",
+   "status": 200,
+   "body": {
+    "meta": {
+     "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+     "count": 20105,
+     "db_response_time_ms": 177,
+     "page": 1,
+     "per_page": 3,
+     "groups_count": null,
+     "x_query": {
+      "oql": "get works where published since 2026-09-01\n  and full text has (Reinforcement learning Value-based methods)",
+      "x_new_oql": "get works since 2026-09-01 with (Reinforcement learning Value-based methods) in the full text",
+      "oqo": {
+       "get_rows": "works",
+       "filter_rows": [
+        {
+         "column_id": "from_publication_date",
+         "value": "2026-09-01"
+        },
+        {
+         "column_id": "fulltext.search",
+         "value": "Reinforcement learning Value-based methods",
+         "operator": "has"
+        }
+       ]
+      },
+      "url": "/works?filter=from_publication_date:2026-09-01,fulltext.search:Reinforcement learning Value-based methods&per_page=3"
+     },
+     "cost_usd": 0.001
+    },
+    "results": [
+     {
+      "id": "https://openalex.org/W7208727028",
+      "display_name": "Reinforcement Learning–Based Optimization of Combine Harvesters",
+      "publication_year": 2026,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.1007/s42853-026-00312-4",
+       "doi": "https://doi.org/10.1007/s42853-026-00312-4",
+       "is_oa": false,
+       "landing_page_url": "https://doi.org/10.1007/s42853-026-00312-4",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4210231410",
+        "display_name": "Journal of Biosystems Engineering",
+        "issn_l": "1738-1266",
+        "issn": [
+         "1738-1266",
+         "2234-1862"
+        ],
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": true,
+        "listed_in": [
+         "cwts-core",
+         "dongbi-c",
+         "kci-registered",
+         "poland-20",
+         "russia-white-list-2"
+        ],
+        "host_organization": "https://openalex.org/P4310319900",
+        "host_organization_name": "Springer Science+Business Media",
+        "host_organization_lineage": [
+         "https://openalex.org/P4310319900",
+         "https://openalex.org/P4310319965"
+        ],
+        "host_organization_lineage_names": [
+         "Springer Science+Business Media",
+         "Springer Nature"
+        ],
+        "type": "journal"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": "Journal of Biosystems Engineering",
+       "raw_type": "journal-article"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5084603183",
+         "display_name": "Tengxiang Yang",
+         "orcid": "https://orcid.org/0000-0003-2768-7546",
+         "observed_orcids": [
+          "https://orcid.org/0000-0003-2768-7546"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I4210138501",
+          "display_name": "Chinese Academy of Agricultural Sciences",
+          "ror": "https://ror.org/0313jb750",
+          "country_code": "CN",
+          "type": "government",
+          "lineage": [
+           "https://openalex.org/I4210127390",
+           "https://openalex.org/I4210138501",
+           "https://openalex.org/I4210151987"
+          ]
+         },
+         {
+          "id": "https://openalex.org/I4210151987",
+          "display_name": "Ministry of Agriculture and Rural Affairs",
+          "ror": "https://ror.org/05ckt8b96",
+          "country_code": "CN",
+          "type": "government",
+          "lineage": [
+           "https://openalex.org/I4210127390",
+           "https://openalex.org/I4210151987"
+          ]
+         },
+         {
+          "id": "https://openalex.org/I4210166367",
+          "display_name": "Nanjing Institute of Agricultural Mechanization",
+          "ror": "https://ror.org/05xgaq910",
+          "country_code": "CN",
+          "type": "facility",
+          "lineage": [
+           "https://openalex.org/I4210127390",
+           "https://openalex.org/I4210151987",
+           "https://openalex.org/I4210166367"
+          ]
+         }
+        ],
+        "countries": [
+         "CN"
+        ],
+        "is_corresponding": true,
+        "raw_author_name": "Tengxiang Yang",
+        "raw_affiliation_strings": [
+         "Graduate School of Chinese Academy of Agricultural Sciences, Beijing, China",
+         "Nanjing Institute of Agricultural Mechanization, Ministry of Agriculture and Rural Affairs, Nanjing, China"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Graduate School of Chinese Academy of Agricultural Sciences, Beijing, China",
+          "institution_ids": [
+           "https://openalex.org/I4210138501"
+          ]
+         },
+         {
+          "raw_affiliation_string": "Nanjing Institute of Agricultural Mechanization, Ministry of Agriculture and Rural Affairs, Nanjing, China",
+          "institution_ids": [
+           "https://openalex.org/I4210151987",
+           "https://openalex.org/I4210166367"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5079545811",
+         "display_name": "Chengqian Jin",
+         "orcid": "https://orcid.org/0000-0003-2541-3568",
+         "observed_orcids": [
+          "https://orcid.org/0000-0003-2541-3568"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I4210151987",
+          "display_name": "Ministry of Agriculture and Rural Affairs",
+          "ror": "https://ror.org/05ckt8b96",
+          "country_code": "CN",
+          "type": "government",
+          "lineage": [
+           "https://openalex.org/I4210127390",
+           "https://openalex.org/I4210151987"
+          ]
+         },
+         {
+          "id": "https://openalex.org/I4210166367",
+          "display_name": "Nanjing Institute of Agricultural Mechanization",
+          "ror": "https://ror.org/05xgaq910",
+          "country_code": "CN",
+          "type": "facility",
+          "lineage": [
+           "https://openalex.org/I4210127390",
+           "https://openalex.org/I4210151987",
+           "https://openalex.org/I4210166367"
+          ]
+         }
+        ],
+        "countries": [
+         "CN"
+        ],
+        "is_corresponding": true,
+        "raw_author_name": "Chengqian Jin",
+        "raw_affiliation_strings": [
+         "Nanjing Institute of Agricultural Mechanization, Ministry of Agriculture and Rural Affairs, Nanjing, China"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Nanjing Institute of Agricultural Mechanization, Ministry of Agriculture and Rural Affairs, Nanjing, China",
+          "institution_ids": [
+           "https://openalex.org/I4210151987",
+           "https://openalex.org/I4210166367"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5106844975",
+         "display_name": "Fuqiang Gou",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I4210138501",
+          "display_name": "Chinese Academy of Agricultural Sciences",
+          "ror": "https://ror.org/0313jb750",
+          "country_code": "CN",
+          "type": "government",
+          "lineage": [
+           "https://openalex.org/I4210127390",
+           "https://openalex.org/I4210138501",
+           "https://openalex.org/I4210151987"
+          ]
+         },
+         {
+          "id": "https://openalex.org/I4210151987",
+          "display_name": "Ministry of Agriculture and Rural Affairs",
+          "ror": "https://ror.org/05ckt8b96",
+          "country_code": "CN",
+          "type": "government",
+          "lineage": [
+           "https://openalex.org/I4210127390",
+           "https://openalex.org/I4210151987"
+          ]
+         },
+         {
+          "id": "https://openalex.org/I4210166367",
+          "display_name": "Nanjing Institute of Agricultural Mechanization",
+          "ror": "https://ror.org/05xgaq910",
+          "country_code": "CN",
+          "type": "facility",
+          "lineage": [
+           "https://openalex.org/I4210127390",
+           "https://openalex.org/I4210151987",
+           "https://openalex.org/I4210166367"
+          ]
+         }
+        ],
+        "countries": [
+         "CN"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Fuqiang Gou",
+        "raw_affiliation_strings": [
+         "Graduate School of Chinese Academy of Agricultural Sciences, Beijing, China",
+         "Nanjing Institute of Agricultural Mechanization, Ministry of Agriculture and Rural Affairs, Nanjing, China"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Graduate School of Chinese Academy of Agricultural Sciences, Beijing, China",
+          "institution_ids": [
+           "https://openalex.org/I4210138501"
+          ]
+         },
+         {
+          "raw_affiliation_string": "Nanjing Institute of Agricultural Mechanization, Ministry of Agriculture and Rural Affairs, Nanjing, China",
+          "institution_ids": [
+           "https://openalex.org/I4210151987",
+           "https://openalex.org/I4210166367"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5103221278",
+         "display_name": "Man Chen",
+         "orcid": "https://orcid.org/0000-0002-6246-1801",
+         "observed_orcids": [
+          "https://orcid.org/0000-0002-6246-1801"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I4210151987",
+          "display_name": "Ministry of Agriculture and Rural Affairs",
+          "ror": "https://ror.org/05ckt8b96",
+          "country_code": "CN",
+          "type": "government",
+          "lineage": [
+           "https://openalex.org/I4210127390",
+           "https://openalex.org/I4210151987"
+          ]
+         },
+         {
+          "id": "https://openalex.org/I4210166367",
+          "display_name": "Nanjing Institute of Agricultural Mechanization",
+          "ror": "https://ror.org/05xgaq910",
+          "country_code": "CN",
+          "type": "facility",
+          "lineage": [
+           "https://openalex.org/I4210127390",
+           "https://openalex.org/I4210151987",
+           "https://openalex.org/I4210166367"
+          ]
+         }
+        ],
+        "countries": [
+         "CN"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Man Chen",
+        "raw_affiliation_strings": [
+         "Nanjing Institute of Agricultural Mechanization, Ministry of Agriculture and Rural Affairs, Nanjing, China"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Nanjing Institute of Agricultural Mechanization, Ministry of Agriculture and Rural Affairs, Nanjing, China",
+          "institution_ids": [
+           "https://openalex.org/I4210151987",
+           "https://openalex.org/I4210166367"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "last",
+        "author": {
+         "id": "https://openalex.org/A5007732227",
+         "display_name": "Zhenjie Qian",
+         "orcid": "https://orcid.org/0000-0003-1897-2396",
+         "observed_orcids": [
+          "https://orcid.org/0000-0003-1897-2396"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I4210151987",
+          "display_name": "Ministry of Agriculture and Rural Affairs",
+          "ror": "https://ror.org/05ckt8b96",
+          "country_code": "CN",
+          "type": "government",
+          "lineage": [
+           "https://openalex.org/I4210127390",
+           "https://openalex.org/I4210151987"
+          ]
+         },
+         {
+          "id": "https://openalex.org/I4210166367",
+          "display_name": "Nanjing Institute of Agricultural Mechanization",
+          "ror": "https://ror.org/05xgaq910",
+          "country_code": "CN",
+          "type": "facility",
+          "lineage": [
+           "https://openalex.org/I4210127390",
+           "https://openalex.org/I4210151987",
+           "https://openalex.org/I4210166367"
+          ]
+         }
+        ],
+        "countries": [
+         "CN"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Zhenjie Qian",
+        "raw_affiliation_strings": [
+         "Nanjing Institute of Agricultural Mechanization, Ministry of Agriculture and Rural Affairs, Nanjing, China"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Nanjing Institute of Agricultural Mechanization, Ministry of Agriculture and Rural Affairs, Nanjing, China",
+          "institution_ids": [
+           "https://openalex.org/I4210151987",
+           "https://openalex.org/I4210166367"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W7214080680",
+      "display_name": "Fundamentals of Reinforcement Learning",
+      "publication_year": 2026,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.1201/9781003668268-2",
+       "doi": "https://doi.org/10.1201/9781003668268-2",
+       "is_oa": false,
+       "landing_page_url": "https://doi.org/10.1201/9781003668268-2",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4306463075",
+        "display_name": "CRC Press eBooks",
+        "issn_l": null,
+        "issn": null,
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/P4310320584",
+        "host_organization_name": "CRC Press",
+        "host_organization_lineage": [
+         "https://openalex.org/P4310320584",
+         "https://openalex.org/P4310320547"
+        ],
+        "host_organization_lineage_names": [
+         "CRC Press",
+         "Taylor & Francis"
+        ],
+        "type": "ebook platform"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": "Reinforcement Learning in Action",
+       "raw_type": "book-chapter"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5076724368",
+         "display_name": "Uday Kamath",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": false,
+        "raw_author_name": "Uday Kamath",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       },
+       {
+        "author_position": "last",
+        "author": {
+         "id": "https://openalex.org/A5080549306",
+         "display_name": "Vedant Vajre",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": false,
+        "raw_author_name": "Vedant Vajre",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W7222459743",
+      "display_name": "Reinforcement Learning for Molecule Design: A Taxonomy of Algorithms, Benchmarks, and Road to Synthesizable Leads",
+      "publication_year": 2026,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.21203/rs.3.rs-11184036/v1",
+       "doi": "https://doi.org/10.21203/rs.3.rs-11184036/v1",
+       "is_oa": true,
+       "landing_page_url": "https://doi.org/10.21203/rs.3.rs-11184036/v1",
+       "pdf_url": "https://www.researchsquare.com/article/rs-11184036/latest.pdf",
+       "source": {
+        "id": "https://openalex.org/S4306525896",
+        "display_name": "Research Square",
+        "issn_l": null,
+        "issn": null,
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": null,
+        "host_organization_name": null,
+        "host_organization_lineage": [],
+        "host_organization_lineage_names": [],
+        "type": "repository"
+       },
+       "license": "cc-by",
+       "license_id": "https://openalex.org/licenses/cc-by",
+       "version": "acceptedVersion",
+       "is_accepted": true,
+       "is_published": false,
+       "raw_source_name": "Research Square",
+       "raw_type": "posted-content"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5116599345",
+         "display_name": "Kusal Debnath",
+         "orcid": "https://orcid.org/0000-0002-9389-380X",
+         "observed_orcids": [
+          "https://orcid.org/0000-0002-9389-380X"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I184840846",
+          "display_name": "Virginia Commonwealth University",
+          "ror": "https://ror.org/02nkdxk79",
+          "country_code": "US",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I184840846"
+          ]
+         }
+        ],
+        "countries": [
+         "US"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Kusal Debnath",
+        "raw_affiliation_strings": [
+         "Virginia Commonwealth University"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Virginia Commonwealth University",
+          "institution_ids": [
+           "https://openalex.org/I184840846"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5158873953",
+         "display_name": "Taksheel Shetty",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I184840846",
+          "display_name": "Virginia Commonwealth University",
+          "ror": "https://ror.org/02nkdxk79",
+          "country_code": "US",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I184840846"
+          ]
+         }
+        ],
+        "countries": [
+         "US"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Taksheel Shetty",
+        "raw_affiliation_strings": [
+         "Virginia Commonwealth University"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Virginia Commonwealth University",
+          "institution_ids": [
+           "https://openalex.org/I184840846"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "last",
+        "author": {
+         "id": "https://openalex.org/A5080886331",
+         "display_name": "Preetam Ghosh",
+         "orcid": "https://orcid.org/0000-0003-3880-5886",
+         "observed_orcids": [
+          "https://orcid.org/0000-0003-3880-5886"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I184840846",
+          "display_name": "Virginia Commonwealth University",
+          "ror": "https://ror.org/02nkdxk79",
+          "country_code": "US",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I184840846"
+          ]
+         }
+        ],
+        "countries": [
+         "US"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Preetam Ghosh",
+        "raw_affiliation_strings": [
+         "Virginia Commonwealth University"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Virginia Commonwealth University",
+          "institution_ids": [
+           "https://openalex.org/I184840846"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "group_by": []
+   }
+  },
+  {
+   "key": "GET api.openalex.org/works?filter=from_publication_date%3A%2A&per-page=3&search=Reinforcement+learning+Policy+gradient+methods&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships",
+   "url": "https://api.openalex.org/works?search=Reinforcement+learning+Policy+gradient+methods&per-page=3&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships&filter=from_publication_date%3A2026-09-01",
+   "status": 200,
+   "body": {
+    "meta": {
+     "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+     "count": 5735,
+     "db_response_time_ms": 123,
+     "page": 1,
+     "per_page": 3,
+     "groups_count": null,
+     "x_query": {
+      "oql": "get works where published since 2026-09-01\n  and full text has (Reinforcement learning Policy gradient methods)",
+      "x_new_oql": "get works since 2026-09-01 with (Reinforcement learning Policy gradient methods) in the full text",
+      "oqo": {
+       "get_rows": "works",
+       "filter_rows": [
+        {
+         "column_id": "from_publication_date",
+         "value": "2026-09-01"
+        },
+        {
+         "column_id": "fulltext.search",
+         "value": "Reinforcement learning Policy gradient methods",
+         "operator": "has"
+        }
+       ]
+      },
+      "url": "/works?filter=from_publication_date:2026-09-01,fulltext.search:Reinforcement learning Policy gradient methods&per_page=3"
+     },
+     "cost_usd": 0.001
+    },
+    "results": [
+     {
+      "id": "https://openalex.org/W7211915915",
+      "display_name": "Quantum-Inspired Optimization for Reinforcement Learning Policy Gradient Methods",
+      "publication_year": 2026,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.5281/zenodo.22635240",
+       "doi": "https://doi.org/10.5281/zenodo.22635240",
+       "is_oa": true,
+       "landing_page_url": "https://doi.org/10.5281/zenodo.22635240",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4306400562",
+        "display_name": "Zenodo (CERN European Organization for Nuclear Research)",
+        "issn_l": null,
+        "issn": null,
+        "is_oa": true,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/I67311998",
+        "host_organization_name": "European Organization for Nuclear Research",
+        "host_organization_lineage": [
+         "https://openalex.org/I67311998"
+        ],
+        "host_organization_lineage_names": [],
+        "type": "repository"
+       },
+       "license": "cc-by",
+       "license_id": "https://openalex.org/licenses/cc-by",
+       "version": null,
+       "is_accepted": false,
+       "is_published": false,
+       "raw_source_name": null,
+       "raw_type": "Preprint"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5148816175",
+         "display_name": "Jincheng Zhang",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Zhang, Jincheng",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W7210277056",
+      "display_name": "Non-Balanced Reinforcement Learning with Policy Gradient Optimization",
+      "publication_year": 2026,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.5281/zenodo.22454267",
+       "doi": "https://doi.org/10.5281/zenodo.22454267",
+       "is_oa": true,
+       "landing_page_url": "https://doi.org/10.5281/zenodo.22454267",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4306400562",
+        "display_name": "Zenodo (CERN European Organization for Nuclear Research)",
+        "issn_l": null,
+        "issn": null,
+        "is_oa": true,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/I67311998",
+        "host_organization_name": "European Organization for Nuclear Research",
+        "host_organization_lineage": [
+         "https://openalex.org/I67311998"
+        ],
+        "host_organization_lineage_names": [],
+        "type": "repository"
+       },
+       "license": "cc-by",
+       "license_id": "https://openalex.org/licenses/cc-by",
+       "version": null,
+       "is_accepted": false,
+       "is_published": false,
+       "raw_source_name": null,
+       "raw_type": "Preprint"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5148816175",
+         "display_name": "Jincheng Zhang",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Zhang, Jincheng",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W7220435671",
+      "display_name": "Multi-Fidelity Policy Gradients Stabilize Data-Scarce Reinforcement Learning",
+      "publication_year": 2026,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "pmh:oai:arXiv.org:2610.02505",
+       "doi": null,
+       "is_oa": true,
+       "landing_page_url": "https://arxiv.org/abs/2610.02505",
+       "pdf_url": "https://arxiv.org/pdf/2610.02505",
+       "source": {
+        "id": "https://openalex.org/S4306400194",
+        "display_name": "arXiv (Cornell University)",
+        "issn_l": "2331-8422",
+        "issn": [
+         "2331-8422"
+        ],
+        "is_oa": true,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/I205783295",
+        "host_organization_name": "Cornell University",
+        "host_organization_lineage": [
+         "https://openalex.org/I205783295"
+        ],
+        "host_organization_lineage_names": [],
+        "type": "repository"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "submittedVersion",
+       "is_accepted": false,
+       "is_published": false,
+       "raw_source_name": null,
+       "raw_type": "text"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5157465033",
+         "display_name": "Xinjie Liu",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I86519309",
+          "display_name": "The University of Texas at Austin",
+          "ror": "https://ror.org/00hj54h04",
+          "country_code": "US",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I86519309"
+          ]
+         }
+        ],
+        "countries": [
+         "US"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Liu, Xinjie",
+        "raw_affiliation_strings": [
+         "University of Texas at Austin"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "University of Texas at Austin",
+          "institution_ids": [
+           "https://openalex.org/I86519309"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5006249302",
+         "display_name": "Ruihan Zhao",
+         "orcid": "https://orcid.org/0009-0009-8208-0377",
+         "observed_orcids": [
+          "https://orcid.org/0009-0009-8208-0377"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I86519309",
+          "display_name": "The University of Texas at Austin",
+          "ror": "https://ror.org/00hj54h04",
+          "country_code": "US",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I86519309"
+          ]
+         }
+        ],
+        "countries": [
+         "US"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Zhao, Ruihan",
+        "raw_affiliation_strings": [
+         "University of Texas at Austin"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "University of Texas at Austin",
+          "institution_ids": [
+           "https://openalex.org/I86519309"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5059088770",
+         "display_name": "Anirban Chaudhuri",
+         "orcid": "https://orcid.org/0000-0002-2281-3067",
+         "observed_orcids": [
+          "https://orcid.org/0000-0002-2281-3067"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I86519309",
+          "display_name": "The University of Texas at Austin",
+          "ror": "https://ror.org/00hj54h04",
+          "country_code": "US",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I86519309"
+          ]
+         }
+        ],
+        "countries": [
+         "US"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Chaudhuri, Anirban",
+        "raw_affiliation_strings": [
+         "University of Texas at Austin"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "University of Texas at Austin",
+          "institution_ids": [
+           "https://openalex.org/I86519309"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5066859311",
+         "display_name": "Cyrus Neary",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I141945490",
+          "display_name": "University of British Columbia",
+          "ror": "https://ror.org/03rmrcq20",
+          "country_code": "CA",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I141945490"
+          ]
+         }
+        ],
+        "countries": [
+         "CA"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Neary, Cyrus",
+        "raw_affiliation_strings": [
+         "University of British Columbia"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "University of British Columbia",
+          "institution_ids": [
+           "https://openalex.org/I141945490"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5068441112",
+         "display_name": "Ufuk Topcu",
+         "orcid": "https://orcid.org/0000-0003-0819-9985",
+         "observed_orcids": [
+          "https://orcid.org/0000-0003-0819-9985"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I86519309",
+          "display_name": "The University of Texas at Austin",
+          "ror": "https://ror.org/00hj54h04",
+          "country_code": "US",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I86519309"
+          ]
+         }
+        ],
+        "countries": [
+         "US"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Topcu, Ufuk",
+        "raw_affiliation_strings": [
+         "University of Texas at Austin"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "University of Texas at Austin",
+          "institution_ids": [
+           "https://openalex.org/I86519309"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "last",
+        "author": {
+         "id": "https://openalex.org/A5070827615",
+         "display_name": "David Fridovich-Keil",
+         "orcid": "https://orcid.org/0000-0002-5866-6441",
+         "observed_orcids": [
+          "https://orcid.org/0000-0002-5866-6441"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I86519309",
+          "display_name": "The University of Texas at Austin",
+          "ror": "https://ror.org/00hj54h04",
+          "country_code": "US",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I86519309"
+          ]
+         }
+        ],
+        "countries": [
+         "US"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Fridovich-Keil, David",
+        "raw_affiliation_strings": [
+         "University of Texas at Austin"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "University of Texas at Austin",
+          "institution_ids": [
+           "https://openalex.org/I86519309"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "group_by": []
+   }
+  },
+  {
+   "key": "GET api.openalex.org/works?filter=from_publication_date%3A%2A&per-page=3&search=Reinforcement+learning+Reading+RL+research+critically&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships",
+   "url": "https://api.openalex.org/works?search=Reinforcement+learning+Reading+RL+research+critically&per-page=3&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships&filter=from_publication_date%3A2026-09-01",
+   "status": 200,
+   "body": {
+    "meta": {
+     "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+     "count": 745,
+     "db_response_time_ms": 113,
+     "page": 1,
+     "per_page": 3,
+     "groups_count": null,
+     "x_query": {
+      "oql": "get works where published since 2026-09-01\n  and full text has (Reinforcement learning Reading RL research critically)",
+      "x_new_oql": "get works since 2026-09-01 with (Reinforcement learning Reading RL research critically) in the full text",
+      "oqo": {
+       "get_rows": "works",
+       "filter_rows": [
+        {
+         "column_id": "from_publication_date",
+         "value": "2026-09-01"
+        },
+        {
+         "column_id": "fulltext.search",
+         "value": "Reinforcement learning Reading RL research critically",
+         "operator": "has"
+        }
+       ]
+      },
+      "url": "/works?filter=from_publication_date:2026-09-01,fulltext.search:Reinforcement learning Reading RL research critically&per_page=3"
+     },
+     "cost_usd": 0.001
+    },
+    "results": [
+     {
+      "id": "https://openalex.org/W7214114481",
+      "display_name": "Reinforcement Learning in Action",
+      "publication_year": 2026,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.1201/9781003668268",
+       "doi": "https://doi.org/10.1201/9781003668268",
+       "is_oa": true,
+       "landing_page_url": "https://doi.org/10.1201/9781003668268",
+       "pdf_url": "https://api.taylorfrancis.com/content/books/mono/download?identifierName=doi&identifierValue=10.1201/9781003668268&type=googlepdf",
+       "source": {
+        "id": "https://openalex.org/S4306463075",
+        "display_name": "CRC Press eBooks",
+        "issn_l": null,
+        "issn": null,
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/P4310320584",
+        "host_organization_name": "CRC Press",
+        "host_organization_lineage": [
+         "https://openalex.org/P4310320584",
+         "https://openalex.org/P4310320547"
+        ],
+        "host_organization_lineage_names": [
+         "CRC Press",
+         "Taylor & Francis"
+        ],
+        "type": "ebook platform"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": null,
+       "raw_type": "monograph"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5076724368",
+         "display_name": "Uday Kamath",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I4387155376",
+          "display_name": "Chimie Biologie Innovation",
+          "ror": "https://ror.org/04bgzse17",
+          "country_code": "FR",
+          "type": "facility",
+          "lineage": [
+           "https://openalex.org/I1294671590",
+           "https://openalex.org/I190752583",
+           "https://openalex.org/I2746051580",
+           "https://openalex.org/I4387155376",
+           "https://openalex.org/I98910050"
+          ]
+         }
+        ],
+        "countries": [
+         "FR"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Uday Kamath",
+        "raw_affiliation_strings": [
+         "222 Rosewood Drive , Danvers ,",
+         "Kaufingerstraße 24 , 80331 München , Germany"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "222 Rosewood Drive , Danvers ,",
+          "institution_ids": []
+         },
+         {
+          "raw_affiliation_string": "Kaufingerstraße 24 , 80331 München , Germany",
+          "institution_ids": [
+           "https://openalex.org/I4387155376"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "last",
+        "author": {
+         "id": "https://openalex.org/A5080549306",
+         "display_name": "Vedant Vajre",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": false,
+        "raw_author_name": "Vedant Vajre",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W7221557685",
+      "display_name": "Evo-RL: Iterative Robot Reinforcement Learning from Selective Experience",
+      "publication_year": 2026,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "pmh:oai:arXiv.org:2610.13345",
+       "doi": null,
+       "is_oa": true,
+       "landing_page_url": "https://arxiv.org/abs/2610.13345",
+       "pdf_url": "https://arxiv.org/pdf/2610.13345",
+       "source": {
+        "id": "https://openalex.org/S4306400194",
+        "display_name": "arXiv (Cornell University)",
+        "issn_l": "2331-8422",
+        "issn": [
+         "2331-8422"
+        ],
+        "is_oa": true,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/I205783295",
+        "host_organization_name": "Cornell University",
+        "host_organization_lineage": [
+         "https://openalex.org/I205783295"
+        ],
+        "host_organization_lineage_names": [],
+        "type": "repository"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "submittedVersion",
+       "is_accepted": false,
+       "is_published": false,
+       "raw_source_name": null,
+       "raw_type": "text"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5100420880",
+         "display_name": "Kai Ye",
+         "orcid": "https://orcid.org/0009-0003-5955-805X",
+         "observed_orcids": [
+          "https://orcid.org/0009-0003-5955-805X"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I183067930",
+          "display_name": "Shanghai Jiao Tong University",
+          "ror": "https://ror.org/0220qvk04",
+          "country_code": "CN",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I183067930"
+          ]
+         }
+        ],
+        "countries": [
+         "CN"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Ye, Kai",
+        "raw_affiliation_strings": [
+         "School of AI , Shanghai Jiao Tong University"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "School of AI , Shanghai Jiao Tong University",
+          "institution_ids": [
+           "https://openalex.org/I183067930"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5050560417",
+         "display_name": "Yifan Jin",
+         "orcid": "https://orcid.org/0000-0002-3948-3797",
+         "observed_orcids": [
+          "https://orcid.org/0000-0002-3948-3797"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I139660479",
+          "display_name": "Central South University",
+          "ror": "https://ror.org/00f1zfq44",
+          "country_code": "CN",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I139660479"
+          ]
+         },
+         {
+          "id": "https://openalex.org/I183067930",
+          "display_name": "Shanghai Jiao Tong University",
+          "ror": "https://ror.org/0220qvk04",
+          "country_code": "CN",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I183067930"
+          ]
+         },
+         {
+          "id": "https://openalex.org/I48168531",
+          "display_name": "South University",
+          "ror": "https://ror.org/01rjfjt94",
+          "country_code": "US",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I48168531"
+          ]
+         }
+        ],
+        "countries": [
+         "CN",
+         "US"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Jin, Yifan",
+        "raw_affiliation_strings": [
+         "Central South University ",
+         "School of AI , Shanghai Jiao Tong University"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Central South University ",
+          "institution_ids": [
+           "https://openalex.org/I139660479",
+           "https://openalex.org/I48168531"
+          ]
+         },
+         {
+          "raw_affiliation_string": "School of AI , Shanghai Jiao Tong University",
+          "institution_ids": [
+           "https://openalex.org/I183067930"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5044628393",
+         "display_name": "Qianhang Luo",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I183067930",
+          "display_name": "Shanghai Jiao Tong University",
+          "ror": "https://ror.org/0220qvk04",
+          "country_code": "CN",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I183067930"
+          ]
+         },
+         {
+          "id": "https://openalex.org/I187400657",
+          "display_name": "South China Normal University",
+          "ror": "https://ror.org/01kq0pv72",
+          "country_code": "CN",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I187400657"
+          ]
+         }
+        ],
+        "countries": [
+         "CN"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Luo, Qianhang",
+        "raw_affiliation_strings": [
+         "School of AI , Shanghai Jiao Tong University",
+         "South China Normal University"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "School of AI , Shanghai Jiao Tong University",
+          "institution_ids": [
+           "https://openalex.org/I183067930"
+          ]
+         },
+         {
+          "raw_affiliation_string": "South China Normal University",
+          "institution_ids": [
+           "https://openalex.org/I187400657"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5158473346",
+         "display_name": "Hongru Zhang",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I183067930",
+          "display_name": "Shanghai Jiao Tong University",
+          "ror": "https://ror.org/0220qvk04",
+          "country_code": "CN",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I183067930"
+          ]
+         }
+        ],
+        "countries": [
+         "CN"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Zhang, Hongru",
+        "raw_affiliation_strings": [
+         "School of AI , Shanghai Jiao Tong University"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "School of AI , Shanghai Jiao Tong University",
+          "institution_ids": [
+           "https://openalex.org/I183067930"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5158476493",
+         "display_name": "Jiedong Zhang",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I183067930",
+          "display_name": "Shanghai Jiao Tong University",
+          "ror": "https://ror.org/0220qvk04",
+          "country_code": "CN",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I183067930"
+          ]
+         }
+        ],
+        "countries": [
+         "CN"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Zhang, Jiedong",
+        "raw_affiliation_strings": [
+         "School of AI , Shanghai Jiao Tong University"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "School of AI , Shanghai Jiao Tong University",
+          "institution_ids": [
+           "https://openalex.org/I183067930"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5158524824",
+         "display_name": "Shuyuan Hu",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I183067930",
+          "display_name": "Shanghai Jiao Tong University",
+          "ror": "https://ror.org/0220qvk04",
+          "country_code": "CN",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I183067930"
+          ]
+         }
+        ],
+        "countries": [
+         "CN"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Hu, Shuyuan",
+        "raw_affiliation_strings": [
+         "School of AI , Shanghai Jiao Tong University"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "School of AI , Shanghai Jiao Tong University",
+          "institution_ids": [
+           "https://openalex.org/I183067930"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5110706108",
+         "display_name": "Song-Yuan Wu",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": false,
+        "raw_author_name": "Wu, Song-Yuan",
+        "raw_affiliation_strings": [
+         "Boden AI"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Boden AI",
+          "institution_ids": []
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5158515509",
+         "display_name": "Jihai Xu",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": false,
+        "raw_author_name": "Xu, Jihai",
+        "raw_affiliation_strings": [
+         "Boden AI"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Boden AI",
+          "institution_ids": []
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5158448412",
+         "display_name": "Jie Zhao",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": false,
+        "raw_author_name": "Zhao, Jie",
+        "raw_affiliation_strings": [
+         "Boden AI"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Boden AI",
+          "institution_ids": []
+         }
+        ]
+       },
+       {
+        "author_position": "last",
+        "author": {
+         "id": "https://openalex.org/A5158459196",
+         "display_name": "Bo Zhao",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I183067930",
+          "display_name": "Shanghai Jiao Tong University",
+          "ror": "https://ror.org/0220qvk04",
+          "country_code": "CN",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I183067930"
+          ]
+         }
+        ],
+        "countries": [
+         "CN"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Zhao, Bo",
+        "raw_affiliation_strings": [
+         "School of AI , Shanghai Jiao Tong University"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "School of AI , Shanghai Jiao Tong University",
+          "institution_ids": [
+           "https://openalex.org/I183067930"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W7211865646",
+      "display_name": "Generating Constructive Feedback on Stories via Reinforcement Learning",
+      "publication_year": 2026,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "pmh:oai:arXiv.org:2609.04824",
+       "doi": null,
+       "is_oa": true,
+       "landing_page_url": "https://arxiv.org/abs/2609.04824",
+       "pdf_url": "https://arxiv.org/pdf/2609.04824",
+       "source": {
+        "id": "https://openalex.org/S4306400194",
+        "display_name": "arXiv (Cornell University)",
+        "issn_l": "2331-8422",
+        "issn": [
+         "2331-8422"
+        ],
+        "is_oa": true,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/I205783295",
+        "host_organization_name": "Cornell University",
+        "host_organization_lineage": [
+         "https://openalex.org/I205783295"
+        ],
+        "host_organization_lineage_names": [],
+        "type": "repository"
+       },
+       "license": "cc-by",
+       "license_id": "https://openalex.org/licenses/cc-by",
+       "version": "submittedVersion",
+       "is_accepted": false,
+       "is_published": false,
+       "raw_source_name": null,
+       "raw_type": "text"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5101671192",
+         "display_name": "Maja Stahl",
+         "orcid": "https://orcid.org/0000-0002-5982-726X",
+         "observed_orcids": [
+          "https://orcid.org/0000-0002-5982-726X"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I114112103",
+          "display_name": "Leibniz University Hannover",
+          "ror": "https://ror.org/0304hq317",
+          "country_code": "DE",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I114112103"
+          ]
+         }
+        ],
+        "countries": [
+         "DE"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Stahl, Maja",
+        "raw_affiliation_strings": [
+         "Leibniz University Hannover"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Leibniz University Hannover",
+          "institution_ids": [
+           "https://openalex.org/I114112103"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5092029610",
+         "display_name": "Timon Ziegenbein",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I114112103",
+          "display_name": "Leibniz University Hannover",
+          "ror": "https://ror.org/0304hq317",
+          "country_code": "DE",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I114112103"
+          ]
+         }
+        ],
+        "countries": [
+         "DE"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Ziegenbein, Timon",
+        "raw_affiliation_strings": [
+         "Leibniz University Hannover"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Leibniz University Hannover",
+          "institution_ids": [
+           "https://openalex.org/I114112103"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "last",
+        "author": {
+         "id": "https://openalex.org/A5014375244",
+         "display_name": "Henning Wachsmuth",
+         "orcid": "https://orcid.org/0000-0003-2792-621X",
+         "observed_orcids": [
+          "https://orcid.org/0000-0003-2792-621X"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I114112103",
+          "display_name": "Leibniz University Hannover",
+          "ror": "https://ror.org/0304hq317",
+          "country_code": "DE",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I114112103"
+          ]
+         },
+         {
+          "id": "https://openalex.org/I4210136150",
+          "display_name": "L3S Research Center",
+          "ror": "https://ror.org/039t4wk02",
+          "country_code": "DE",
+          "type": "facility",
+          "lineage": [
+           "https://openalex.org/I114112103",
+           "https://openalex.org/I4210136150",
+           "https://openalex.org/I94509681"
+          ]
+         }
+        ],
+        "countries": [
+         "DE"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Wachsmuth, Henning",
+        "raw_affiliation_strings": [
+         "Leibniz University Hannover , L3S Research Center"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Leibniz University Hannover , L3S Research Center",
+          "institution_ids": [
+           "https://openalex.org/I114112103",
+           "https://openalex.org/I4210136150"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "group_by": []
+   }
+  }
+ ]
+}

@@ -51,6 +51,10 @@ GROUPS: dict[str, list[tuple[str, dict]]] = {
         ("search_wikipedia", {"query": "medieval falconry", "limit": 3}),
         ("read_wikipedia", {"title": "Falconry"}),
     ],
+    "radar": [
+        ("search_papers", {"query": f"Reinforcement learning {topic}", "from_date": "2026-09-01", "limit": 3})
+        for topic in ("Foundations", "Value-based methods", "Policy gradient methods", "Reading RL research critically")
+    ],
     "edge-cases": [
         ("read_wikipedia", {"title": "Mercury"}),
         ("read_book", {"item_id": "openlibrary:/works/OL15626917W"}),

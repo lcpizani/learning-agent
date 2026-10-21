@@ -313,19 +313,24 @@ def learner_items(ops: list[Operation], now: datetime) -> list[SourceItem]:
     return items
 
 
-def describe(ops: list[Operation]) -> str:
-    """A short human summary of a change set."""
+def describe(ops: list[Operation], titles: dict[str, str] | None = None) -> str:
+    """A short human summary of a change set, naming items by title when titles are given."""
+    titles = titles or {}
+
+    def name(item_id: str) -> str:
+        return titles.get(item_id, item_id)
+
     parts = []
     for op in ops:
         match op.op:
             case "move_session":
                 parts.append(f"move {op.session_id} to {op.new_date:%a %b %d}")
             case "add_resource":
-                parts.append(f"add {op.item.title if op.item else op.item_id} to {op.module_id}")
+                parts.append(f"add {op.item.title if op.item else name(op.item_id)} to {op.module_id}")
             case "remove_resource":
-                parts.append(f"remove {op.item_id} from {op.module_id}")
+                parts.append(f"remove {name(op.item_id)} from {op.module_id}")
             case "swap_resource":
-                parts.append(f"swap {op.old_item_id} for {op.new_item_id} in {op.module_id}")
+                parts.append(f"swap {name(op.old_item_id)} for {name(op.new_item_id)} in {op.module_id}")
             case "mark_known":
                 parts.append(f"mark {op.module_id} as known")
             case "extend_module":

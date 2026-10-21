@@ -108,12 +108,12 @@
 
 ## 11. Radar and lifecycle endings
 
-- [ ] 11.1 `graphs/radar.py`: dated searches since `last_radar_at`, radar log dedupe, `RadarTriage` ≤3, reviewer quality check, What's new button
-- [ ] 11.2 `graphs/endings.py`: `EndingTurn` when the last session passes; extend or derive
-- [ ] 11.3 Lifecycle endpoints: confident, updates, archive, restart, extend, derive; silence goodbye and catch-up on return; multiple projects in Projects view
-- [ ] 11.4 Tests: every Duration transition; two weeks of silence then a return; derived plan inherits progress; radar dedupe; every Design-tab test case has an automated test
-- [ ] 11.5 Check: each Duration transition works in the browser and in tests
-- [ ] 11.6 Commit milestone 11
+- [x] 11.1 `graphs/radar.py`: dated searches since `last_radar_at`, radar log dedupe, `RadarTriage` ≤3, reviewer quality check, What's new button
+- [x] 11.2 `graphs/endings.py`: `EndingTurn` when the last session passes; extend or derive
+- [x] 11.3 Lifecycle endpoints: confident, updates, archive, restart, extend, derive; silence goodbye and catch-up on return; multiple projects in Projects view
+- [x] 11.4 Tests: every Duration transition; two weeks of silence then a return; derived plan inherits progress; radar dedupe; every Design-tab test case has an automated test
+- [x] 11.5 Check: each Duration transition works in the browser and in tests
+- [x] 11.6 Commit milestone 11
 
 ## 12. Development run (paid; owner approval required)
 

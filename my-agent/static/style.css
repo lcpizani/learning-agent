@@ -1,0 +1,4 @@
+@font-face { font-family: "Montserrat"; src: url("/static/fonts/montserrat.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+body { margin: 0; font-family: "Montserrat", system-ui, sans-serif; background: #f7f6f2; color: #1e1f24; }
+.top { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+.badge { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #fde9b8; color: #6b4b00; }

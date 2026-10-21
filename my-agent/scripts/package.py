@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.12"
 # dependencies = []
 # ///
 """Create and verify a fresh source ZIP from an explicit inclusion inventory."""
@@ -11,6 +11,9 @@ import hashlib
 import json
 import shutil
 import stat
+import re
+import subprocess
+from urllib.parse import parse_qsl
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -26,8 +29,11 @@ PRIVATE_NAMES = {
     ".ruff_cache",
     "__pycache__",
     "node_modules",
+    ".pytest_cache",
+    ".impeccable",
     "tmp",
     ".DS_Store",
+    "__MACOSX",
     "log.md",
 }
 KEY_NAMES = {"id_rsa", "id_ed25519", "credentials.json", "service-account.json"}
@@ -40,6 +46,7 @@ def digest(data: bytes) -> str:
 def excluded(path: Path) -> bool:
     return (
         path.name in PRIVATE_NAMES
+        or path.name.startswith("._")
         or (path.name.startswith(".env") and path.name != ".env.example")
         or path.suffix in {".zip", ".log", ".pyc"}
     )
@@ -48,6 +55,8 @@ def excluded(path: Path) -> bool:
 def inventory() -> tuple[list[Path], list[str]]:
     spec = json.loads((ROOT / "package-files.json").read_text())
     roots, directories = spec["rootFiles"], spec["directories"]
+    # Local-only folders (tests, scripted fixtures) stay in the checkout, not the ZIP.
+    local_only = spec.get("localOnly", [])
     declared = roots + directories
     if (
         len(set(declared)) != len(declared)
@@ -86,7 +95,7 @@ def inventory() -> tuple[list[Path], list[str]]:
             raise ValueError(f"Missing or unsupported package source: {relative}")
 
     for path in ROOT.iterdir():
-        if excluded(path):
+        if excluded(path) or path.name in local_only:
             omitted.append(path.name)
         elif path.name not in declared:
             raise ValueError(
@@ -108,25 +117,115 @@ def inventory() -> tuple[list[Path], list[str]]:
     return sorted(paths, key=lambda p: p.relative_to(ROOT).as_posix()), sorted(omitted)
 
 
+def check_package_metadata(payload: dict[str, bytes]) -> None:
+    """Catch pyproject/lock drift before uploading; the platform installs from uv.lock."""
+    if "pyproject.toml" not in payload or "uv.lock" not in payload:
+        raise ValueError("Keep pyproject.toml and uv.lock together at the package root.")
+    try:
+        checked = subprocess.run(
+            ["uv", "lock", "--check"], cwd=ROOT, text=True, capture_output=True, timeout=120
+        )
+    except FileNotFoundError as error:
+        raise ValueError("Install uv to package the source ZIP. See README.md.") from error
+    if checked.returncode:
+        raise ValueError(
+            "uv.lock disagrees with pyproject.toml. Run uv lock, then package again.\n"
+            + (checked.stderr or checked.stdout).strip()
+        )
+
+
+# Ported from the starter's scripts/check-env-example.mjs, the portal's shared rule.
+SETTING_SUFFIX = re.compile(
+    r"_(?:FILE|PATH|DIR|DIRECTORY|URL|URI|ENDPOINT|HOST|PORT|TIMEOUT(?:_MS|_SECONDS)?"
+    r"|TTL(?:_MS|_SECONDS)?|LENGTH|SIZE|LIMIT|COUNT|ENABLED|REQUIRED)$"
+)
+CREDENTIAL_WORDS = re.compile(
+    r"(?:^|_)(?:TOKEN|SECRETS?|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|AUTHORIZATION"
+    r"|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|SIGNING_?KEY|ENCRYPTION_?KEY)(?:_|$)"
+)
+PLACEHOLDER = re.compile(
+    r"^(?:example(?:[-_]value)?|change[-_]?me|replace[-_]me|your[-_][a-z0-9_-]+"
+    r"|<[^<>\r\n]+>|\$\{[A-Za-z_][A-Za-z0-9_]*\})$",
+    re.IGNORECASE,
+)
+CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+URL_USERINFO = re.compile(r"//[^/?#\s\"'`\\,]*@")
+
+
+def credential_name(name: str, query: bool = False) -> bool:
+    normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
+    normalized = re.sub(r"[^A-Za-z0-9]+", "_", normalized).upper()
+    if SETTING_SUFFIX.search(normalized):
+        return False
+    return bool(
+        CREDENTIAL_WORDS.search(normalized)
+        or (query and re.fullmatch(r"KEY|AUTH|SIG|SIGNATURE|JWT", normalized))
+        or (query and re.search(r"(?:^|_)SIGNATURE$", normalized))
+    )
+
+
+def placeholder(value: str) -> bool:
+    return value == "" or bool(PLACEHOLDER.match(value))
+
+
+def url_credentials(value: str) -> bool:
+    text = value.replace("\\/", "/")
+    if URL_USERINFO.search(text):
+        return True
+    for url in re.findall(r"//[^\s\"'`\\,]+", text):
+        hash_at, question = url.find("#"), url.find("?")
+        parts = []
+        if question != -1 and (hash_at == -1 or question < hash_at):
+            parts.append(url[question + 1 : None if hash_at == -1 else hash_at])
+        if hash_at != -1:
+            fragment = url[hash_at + 1 :]
+            parts.append(fragment[fragment.find("?") + 1 :])
+        for part in parts:
+            for name, entry in parse_qsl(part, keep_blank_values=True):
+                if credential_name(name, True) and not placeholder(entry):
+                    return True
+                if URL_USERINFO.search(entry):
+                    return True
+    return False
+
+
+def inspect_env_example(text: str) -> str | None:
+    """Return an error message, or None when the example holds no credentials."""
+    lines = re.split(r"\r\n|\r|\n", text.removeprefix("﻿"))
+    for number, raw in enumerate(lines, start=1):
+        source = raw.strip()
+        if not source or source.startswith("#"):
+            continue
+        match = re.match(r"^(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(.*)$", source)
+        if not match or CONTROL.search(source):
+            return f"Invalid dotenv syntax in .env.example on line {number}."
+        name, value = match.group(1), match.group(2)
+        if value[:1] in {"'", '"', "`"}:
+            end = value.find(value[0], 1)
+            if end == -1:
+                return f"Invalid dotenv syntax in .env.example on line {number} ({name})."
+            value = value[1:end]
+        else:
+            value = value.split("#", 1)[0].strip()
+        if credential_name(name) and not placeholder(value):
+            return (
+                f"A credential field in .env.example on line {number} ({name}) must be empty "
+                "or an obvious placeholder. Keep personal credentials in your local .env."
+            )
+        if url_credentials(value):
+            return f"A URL in .env.example on line {number} ({name}) contains credentials."
+    return None
+
+
 def build(output: Path) -> dict:
     files, omitted = inventory()
     payload = {path.relative_to(ROOT).as_posix(): path.read_bytes() for path in files}
-    # Example configuration has names and guidance, never filled credentials.
+    check_package_metadata(payload)
     for name, data in payload.items():
-        if Path(name).name != ".env.example":
-            continue
-        for line in data.decode("utf-8").splitlines():
-            if not line.strip() or line.lstrip().startswith("#") or "=" not in line:
-                continue
-            variable, value = line.split("=", 1)
-            if (
-                any(
-                    term in variable.upper()
-                    for term in ("KEY", "TOKEN", "SECRET", "PASSWORD")
-                )
-                and value.strip()
-            ):
-                raise ValueError("Leave credential values empty in .env.example")
+        if Path(name).name.lower() == ".env.example":
+            problem = inspect_env_example(data.decode("utf-8"))
+            if problem:
+                raise ValueError(problem)
     if sum(map(len, payload.values())) > EXPANDED_LIMIT:
         raise ValueError("Package source exceeds the expanded-size limit")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -213,7 +312,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     package = commands.add_parser("build")
-    package.add_argument("--output", type=Path, required=True)
+    package.add_argument("--slug", required=True, help="Exact address claimed in My app.")
+    package.add_argument("--output", type=Path)
     unpack = commands.add_parser("extract")
     unpack.add_argument("--zip", type=Path, required=True)
     unpack.add_argument("--destination", type=Path, required=True)
@@ -226,7 +326,17 @@ def main() -> None:
             "excluded": omitted,
         }
     elif args.command == "build":
-        result = build(args.output.absolute())
+        # ZIP structure can be valid while its slug differs from the claimed address.
+        manifest = json.loads((ROOT / "workshop-app.json").read_text())
+        if manifest.get("slug") != args.slug:
+            parser.error(
+                f'workshop-app.json uses "{manifest.get("slug")}"; My app uses "{args.slug}". '
+                f'Set the manifest slug to "{args.slug}", then package again.'
+            )
+        output = args.output or ROOT / ".local" / "packages" / f"{args.slug}.zip"
+        if output.suffix != ".zip":
+            parser.error("--output must name a .zip file.")
+        result = build(output.absolute())
         result["entries"] = len(result["entries"])
     else:
         result = extract(args.zip.absolute(), args.destination.absolute())

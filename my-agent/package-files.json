@@ -4,21 +4,19 @@
     ".gitignore",
     "LICENSE",
     "README.md",
-    "THIRD-PARTY-NOTICES.md",
     "package-files.json",
-    "package.json",
-    "package-lock.json",
-    "source-map.json",
+    "pyproject.toml",
+    "uv.lock",
     "workshop-app.json"
   ],
   "directories": [
-    "agent",
-    "local",
-    "reference",
+    "app",
     "scripts",
     "skills",
-    "support",
-    "test",
-    "ui"
+    "static"
+  ],
+  "localOnly": [
+    "fixtures",
+    "tests"
   ]
 }

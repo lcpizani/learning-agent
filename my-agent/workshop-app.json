@@ -1,34 +1,35 @@
 {
   "schemaVersion": "workshop.app.v1",
-  "slug": "session-01-harness-demo",
-  "title": "Session 1: Agent Harness Demo",
-  "description": "Explore an HN agent's context, tools, permissions and memory.",
+  "slug": "learning-agent",
+  "title": "Learning Agent",
+  "description": "Turn a topic into a researched plan and stay on track until you feel confident.",
   "runtime": {
-    "languages": ["node22"],
+    "languages": ["python312"],
     "profile": "standard",
-    "build": ["node", "scripts/check-runtime.mjs"],
-    "start": ["node", "agent/app.mjs"],
+    "build": ["python3.12", "-m", "compileall", "-q", "app"],
+    "start": ["python3.12", "-m", "app.main"],
     "port": 8080,
     "healthPath": "/healthz"
   },
-  "instructions": "Ask for HN links, inspect the request and approve saved changes.",
+  "instructions": "Start a project, answer a few questions, and review your plan.",
   "inference": {
     "mode": "selectable",
     "models": [
       "deepseek/deepseek-v4.1-flash",
       "openai/gpt-6-luna",
-      "z-ai/glm-5.3-flash"
+      "z-ai/glm-5.3-flash",
+      "anthropic/claude-haiku-5.5"
     ],
     "defaultModel": "deepseek/deepseek-v4.1-flash",
     "defaultProfile": "deepseek-auto",
-    "estimatedUsdPerVisit": { "low": 0, "high": 0.1 },
-    "estimateBasis": "Illustrative only, unmeasured for this demo. Up to twenty model requests; actual charges and portal limits apply."
+    "estimatedUsdPerVisit": {"low": 0, "high": 0.1},
+    "estimateBasis": "Illustrative; portal limits apply."
   },
   "network": {
-    "classServices": ["hn"],
-    "publicHttpsDomains": [],
+    "classServices": [],
+    "publicHttpsDomains": ["api.openalex.org", "openlibrary.org", "en.wikipedia.org"],
     "publicWeb": false
   },
-  "storage": { "visitorMiB": 1, "schema": "chat.v1" },
+  "storage": {"visitorMiB": 1, "schema": "chat.v1"},
   "integrations": []
 }

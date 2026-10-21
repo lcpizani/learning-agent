@@ -1,0 +1,1092 @@
+{
+ "label": "Recorded from the live public API (no model calls); replayed in the scripted fixture.",
+ "recorded_on": "2026-10-21",
+ "recordings": [
+  {
+   "key": "GET api.openalex.org/works?per-page=5&search=computational+neuroscience&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships",
+   "url": "https://api.openalex.org/works?search=computational+neuroscience&per-page=5&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships",
+   "status": 200,
+   "body": {
+    "meta": {
+     "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+     "count": 382078,
+     "db_response_time_ms": 176,
+     "page": 1,
+     "per_page": 5,
+     "groups_count": null,
+     "x_query": {
+      "oql": "get works where full text has (computational neuroscience)",
+      "x_new_oql": "get works with (computational neuroscience) in the full text",
+      "oqo": {
+       "get_rows": "works",
+       "filter_rows": [
+        {
+         "column_id": "fulltext.search",
+         "value": "computational neuroscience",
+         "operator": "has"
+        }
+       ]
+      },
+      "url": "/works?filter=fulltext.search:computational neuroscience&per_page=5"
+     },
+     "cost_usd": 0.001
+    },
+    "results": [
+     {
+      "id": "https://openalex.org/W2911607583",
+      "display_name": "Computational Neuroscience",
+      "publication_year": 2014,
+      "cited_by_count": 799,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.1016/c2012-0-00157-3",
+       "doi": "https://doi.org/10.1016/c2012-0-00157-3",
+       "is_oa": true,
+       "landing_page_url": "https://doi.org/10.1016/c2012-0-00157-3",
+       "pdf_url": "https://www.sciencedirect.com/science/article/pii/B9780123978974099861/pdfft?md5=41f38888c66f2f20163e44961457c0e4&pid=1-s2.0-B9780123978974099861-main.pdf",
+       "source": {
+        "id": "https://openalex.org/S2506244597",
+        "display_name": "Progress in molecular biology and translational science",
+        "issn_l": "1877-1173",
+        "issn": [
+         "1877-1173",
+         "1878-0814"
+        ],
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": true,
+        "listed_in": [
+         "cwts-core",
+         "doyens",
+         "jufo-1",
+         "ki-jl-1",
+         "medline",
+         "norway-1",
+         "poland-100",
+         "russia-white-list-1",
+         "vabb-shw"
+        ],
+        "host_organization": "https://openalex.org/P4310319955",
+        "host_organization_name": "Academic Press",
+        "host_organization_lineage": [
+         "https://openalex.org/P4310319955",
+         "https://openalex.org/P4310320990"
+        ],
+        "host_organization_lineage_names": [
+         "Academic Press",
+         "Elsevier BV"
+        ],
+        "type": "book series"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": "Progress in Molecular Biology and Translational Science",
+       "raw_type": "edited-book"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": null,
+         "display_name": "Terrence J. Sejnowsri",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": false,
+        "raw_author_name": "Terrence J. Sejnowsri",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5084822308",
+         "display_name": "Christof Koch A",
+         "orcid": "https://orcid.org/0000-0001-6482-8067",
+         "observed_orcids": [
+          "https://orcid.org/0000-0001-6482-8067"
+         ]
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": false,
+        "raw_author_name": "Christof Koch",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": null,
+         "display_name": "Patricia",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": false,
+        "raw_author_name": "Patricia",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       },
+       {
+        "author_position": "last",
+        "author": {
+         "id": null,
+         "display_name": "S. Churchland",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": false,
+        "raw_author_name": "S. Churchland",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W4211182857",
+      "display_name": "Computational Neuroscience",
+      "publication_year": 1988,
+      "cited_by_count": 458,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.1126/science.3045969",
+       "doi": "https://doi.org/10.1126/science.3045969",
+       "is_oa": false,
+       "landing_page_url": "https://doi.org/10.1126/science.3045969",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S3880285",
+        "display_name": "Science",
+        "issn_l": "0036-8075",
+        "issn": [
+         "0036-8075",
+         "0193-4511",
+         "1095-9203"
+        ],
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": true,
+        "listed_in": [
+         "anvur-class-a",
+         "anvur-scientific",
+         "cwts-core",
+         "dongbi-a",
+         "doyens",
+         "erih-plus",
+         "jufo-3",
+         "ki-jl-3",
+         "medline",
+         "norway-2",
+         "poland-200",
+         "russia-white-list-1",
+         "vabb-shw"
+        ],
+        "host_organization": "https://openalex.org/P4310315823",
+        "host_organization_name": "American Association for the Advancement of Science",
+        "host_organization_lineage": [
+         "https://openalex.org/P4310315823"
+        ],
+        "host_organization_lineage_names": [
+         "American Association for the Advancement of Science"
+        ],
+        "type": "journal"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": "Science",
+       "raw_type": "journal-article"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5044141636",
+         "display_name": "Terrence J. Sejnowski A B",
+         "orcid": "https://orcid.org/0000-0002-0622-7391",
+         "observed_orcids": [
+          "https://orcid.org/0000-0002-0622-7391"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I145311948",
+          "display_name": "Johns Hopkins University",
+          "ror": "https://ror.org/00za53h95",
+          "country_code": "US",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I145311948"
+          ]
+         }
+        ],
+        "countries": [
+         "US"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Terrence J. Sejnowski",
+        "raw_affiliation_strings": [
+         "Department of Biophysics, Johns Hopkins University, Baltimore, MD 21218"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Department of Biophysics, Johns Hopkins University, Baltimore, MD 21218",
+          "institution_ids": [
+           "https://openalex.org/I145311948"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "middle",
+        "author": {
+         "id": "https://openalex.org/A5084822308",
+         "display_name": "Christof Koch A",
+         "orcid": "https://orcid.org/0000-0001-6482-8067",
+         "observed_orcids": [
+          "https://orcid.org/0000-0001-6482-8067"
+         ]
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": false,
+        "raw_author_name": "Christof Koch",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       },
+       {
+        "author_position": "last",
+        "author": {
+         "id": "https://openalex.org/A5053764911",
+         "display_name": "Patricia Smith Churchland",
+         "orcid": "https://orcid.org/0000-0002-7330-7287",
+         "observed_orcids": [
+          "https://orcid.org/0000-0002-7330-7287"
+         ]
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": false,
+        "raw_author_name": "Patricia S. Churchland",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W4235390321",
+      "display_name": "Computational Neuroscience",
+      "publication_year": 1991,
+      "cited_by_count": 379,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.1001/archneur.1991.00530140018008",
+       "doi": "https://doi.org/10.1001/archneur.1991.00530140018008",
+       "is_oa": false,
+       "landing_page_url": "https://doi.org/10.1001/archneur.1991.00530140018008",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4210230857",
+        "display_name": "Archives of Neurology",
+        "issn_l": "0003-9942",
+        "issn": [
+         "0003-9942",
+         "1538-3687"
+        ],
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": true,
+        "listed_in": [
+         "anvur-scientific",
+         "cwts-core"
+        ],
+        "host_organization": "https://openalex.org/P4310320259",
+        "host_organization_name": "American Medical Association",
+        "host_organization_lineage": [
+         "https://openalex.org/P4310320259"
+        ],
+        "host_organization_lineage_names": [
+         "American Medical Association"
+        ],
+        "type": "journal"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": "Archives of Neurology",
+       "raw_type": "journal-article"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5044187792",
+         "display_name": "J. L. Ringo",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "J. L. Ringo",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W4307697508",
+      "display_name": "Encyclopedia of Computational Neuroscience",
+      "publication_year": 2015,
+      "cited_by_count": 272,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.1007/978-1-4614-6675-8",
+       "doi": "https://doi.org/10.1007/978-1-4614-6675-8",
+       "is_oa": false,
+       "landing_page_url": "https://doi.org/10.1007/978-1-4614-6675-8",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4306463937",
+        "display_name": "Springer eBooks",
+        "issn_l": null,
+        "issn": null,
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/P4310319965",
+        "host_organization_name": "Springer Nature",
+        "host_organization_lineage": [
+         "https://openalex.org/P4310319965"
+        ],
+        "host_organization_lineage_names": [
+         "Springer Nature"
+        ],
+        "type": "ebook platform"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": null,
+       "raw_type": "reference-book"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5020227511",
+         "display_name": "Dieter Jaeger",
+         "orcid": "https://orcid.org/0000-0002-5122-1319",
+         "observed_orcids": [
+          "https://orcid.org/0000-0002-5122-1319"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I150468666",
+          "display_name": "Emory University",
+          "ror": "https://ror.org/03czfpz43",
+          "country_code": "US",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I150468666"
+          ]
+         }
+        ],
+        "countries": [
+         "US"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Dieter Jaeger",
+        "raw_affiliation_strings": [
+         "Department of Biology, Emory University, Atlanta, USA"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Department of Biology, Emory University, Atlanta, USA",
+          "institution_ids": [
+           "https://openalex.org/I150468666"
+          ]
+         }
+        ]
+       },
+       {
+        "author_position": "last",
+        "author": {
+         "id": "https://openalex.org/A5039103696",
+         "display_name": "Ranu Jung",
+         "orcid": "https://orcid.org/0000-0003-2042-0638",
+         "observed_orcids": [
+          "https://orcid.org/0000-0003-2042-0638"
+         ]
+        },
+        "institutions": [
+         {
+          "id": "https://openalex.org/I19700959",
+          "display_name": "Florida International University",
+          "ror": "https://ror.org/02gz6gg07",
+          "country_code": "US",
+          "type": "education",
+          "lineage": [
+           "https://openalex.org/I19700959"
+          ]
+         }
+        ],
+        "countries": [
+         "US"
+        ],
+        "is_corresponding": false,
+        "raw_author_name": "Ranu Jung",
+        "raw_affiliation_strings": [
+         "Department of Biomedical Engineering, Florida International University, Miami, USA"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Department of Biomedical Engineering, Florida International University, Miami, USA",
+          "institution_ids": [
+           "https://openalex.org/I19700959"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W1521503648",
+      "display_name": "Fundamentals of computational neuroscience",
+      "publication_year": 2003,
+      "cited_by_count": 232,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.5860/choice.40-2778",
+       "doi": "https://doi.org/10.5860/choice.40-2778",
+       "is_oa": false,
+       "landing_page_url": "https://doi.org/10.5860/choice.40-2778",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S2764375719",
+        "display_name": "Choice Reviews Online",
+        "issn_l": "0009-4978",
+        "issn": [
+         "0009-4978",
+         "1523-8253",
+         "1943-5975"
+        ],
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": true,
+        "listed_in": [
+         "cwts-core"
+        ],
+        "host_organization": "https://openalex.org/P4310316146",
+        "host_organization_name": "Association of College and Research Libraries",
+        "host_organization_lineage": [
+         "https://openalex.org/P4310316146",
+         "https://openalex.org/P4310315903"
+        ],
+        "host_organization_lineage_names": [
+         "Association of College and Research Libraries",
+         "American Library Association"
+        ],
+        "type": "journal"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": "Choice Reviews Online",
+       "raw_type": "journal-article"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": null,
+         "display_name": "Trappenberg, T. P.",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Trappenberg, T. P.",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     }
+    ],
+    "group_by": []
+   }
+  },
+  {
+   "key": "GET openlibrary.org/search.json?fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Cedition_count%2Csubject%2Cratings_average%2Cratings_count%2Cpublisher&limit=5&q=computational+neuroscience",
+   "url": "https://openlibrary.org/search.json?q=computational+neuroscience&limit=5&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Cedition_count%2Csubject%2Cratings_average%2Cratings_count%2Cpublisher",
+   "status": 200,
+   "body": {
+    "numFound": 591,
+    "start": 0,
+    "numFoundExact": true,
+    "num_found": 591,
+    "documentation_url": "https://openlibrary.org/dev/docs/api/search",
+    "q": "computational neuroscience",
+    "offset": null,
+    "docs": [
+     {
+      "author_name": [
+       "W. Art Chaovalitwongse",
+       "Panos M. Pardalos",
+       "Petros Xanthopoulos"
+      ],
+      "edition_count": 3,
+      "first_publish_year": 2010,
+      "key": "/works/OL16651889W",
+      "publisher": [
+       "Springer"
+      ],
+      "title": "Computational neuroscience",
+      "subject": [
+       "Neurosciences",
+       "Computersimulation",
+       "Methods",
+       "Computational Biology",
+       "Neurowissenschaften",
+       "Computational neuroscience",
+       "Neurological Models",
+       "Nervous system, mathematical models",
+       "Biomedical engineering",
+       "Mathematics",
+       "Computer science",
+       "Computational Mathematics and Numerical Analysis",
+       "Mathematical Modeling and Industrial Mathematics"
+      ]
+     },
+     {
+      "author_name": [
+       "Hanspeter A Mallot"
+      ],
+      "edition_count": 3,
+      "first_publish_year": 2013,
+      "key": "/works/OL20782431W",
+      "publisher": [
+       "Springer"
+      ],
+      "title": "Computational Neuroscience",
+      "subject": [
+       "Neural networks (computer science)",
+       "Neurosciences"
+      ]
+     },
+     {
+      "author_name": [
+       "Thomas Trappenberg"
+      ],
+      "edition_count": 4,
+      "first_publish_year": 2002,
+      "key": "/works/OL8013277W",
+      "publisher": [
+       "Oxford University Press",
+       "Oxford University Press, Incorporated",
+       "Oxford University Press, USA"
+      ],
+      "title": "Fundamentals of Computational Neuroscience",
+      "subject": [
+       "Neurosciences",
+       "Methods",
+       "Computational neuroscience",
+       "Computer Simulation",
+       "Nerve Net",
+       "Neurons",
+       "Neurological Models",
+       "Physiology"
+      ]
+     },
+     {
+      "author_name": [
+       "Paul Miller"
+      ],
+      "edition_count": 1,
+      "first_publish_year": 2018,
+      "key": "/works/OL20186743W",
+      "publisher": [
+       "The MIT Press"
+      ],
+      "title": "An Introductory Course in Computational Neuroscience",
+      "subject": [
+       "Neurosciences",
+       "Computational neuroscience",
+       "Textbooks",
+       "Mathematics",
+       "Neurons",
+       "Physiology",
+       "Neuronal Plasticity",
+       "Neurological Models"
+      ]
+     },
+     {
+      "author_name": [
+       "Jianfeng Feng"
+      ],
+      "edition_count": 8,
+      "first_publish_year": 2003,
+      "key": "/works/OL19836321W",
+      "publisher": [
+       "Taylor & Francis Group",
+       "Chapman & Hall/CRC"
+      ],
+      "title": "Computational neuroscience",
+      "subject": [
+       "Computational neuroscience",
+       "Neurosciences",
+       "Neural networks (Computer science)",
+       "Computer Neural Networks",
+       "Computer Simulation",
+       "Neurological Models",
+       "Neurosciences informatiques",
+       "Réseaux neuronaux (Informatique)",
+       "Simulation par ordinateur",
+       "Simulation"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "key": "GET en.wikipedia.org/w/api.php?action=query&format=json&list=search&srlimit=3&srsearch=computational+neuroscience",
+   "url": "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=computational+neuroscience&srlimit=3&format=json",
+   "status": 200,
+   "body": {
+    "batchcomplete": "",
+    "continue": {
+     "sroffset": 3,
+     "continue": "-||"
+    },
+    "query": {
+     "searchinfo": {
+      "totalhits": 2808
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Computational neuroscience",
+       "pageid": 271430,
+       "size": 45595,
+       "wordcount": 4943,
+       "snippet": "<span class=\"searchmatch\">Computational</span> <span class=\"searchmatch\">neuroscience</span> (also known as theoretical <span class=\"searchmatch\">neuroscience</span> or mathematical <span class=\"searchmatch\">neuroscience</span>) is a branch of <span class=\"searchmatch\">neuroscience</span> which employs mathematics",
+       "timestamp": "2026-07-21T03:15:37Z"
+      },
+      {
+       "ns": 0,
+       "title": "Neuroscience",
+       "pageid": 21245,
+       "size": 105401,
+       "wordcount": 8035,
+       "snippet": "Psychology. 120 (1): 5. &quot;Cellular <span class=\"searchmatch\">neuroscience</span> - Latest research and news&quot;. Nature. &quot;About <span class=\"searchmatch\">Neuroscience</span>&quot;. &quot;<span class=\"searchmatch\">Computational</span> <span class=\"searchmatch\">neuroscience</span> - Latest research and news&quot;",
+       "timestamp": "2026-10-06T01:05:58Z"
+      },
+      {
+       "ns": 0,
+       "title": "Flatiron Institute",
+       "pageid": 53465215,
+       "size": 5965,
+       "wordcount": 592,
+       "snippet": "Quantum Physics (CCQ); the Center for <span class=\"searchmatch\">Computational</span> Mathematics (CCM); and the Center for <span class=\"searchmatch\">Computational</span> <span class=\"searchmatch\">Neuroscience</span> (CCN). It also has a Scientific Computing",
+       "timestamp": "2026-08-21T18:29:05Z"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "GET en.wikipedia.org/api/rest_v1/page/summary/Computational_neuroscience?",
+   "url": "https://en.wikipedia.org/api/rest_v1/page/summary/Computational_neuroscience",
+   "status": 200,
+   "body": {
+    "type": "standard",
+    "title": "Computational neuroscience",
+    "displaytitle": "<span lang=\"en\" dir=\"ltr\"><span class=\"mw-page-title-main\">Computational neuroscience</span></span>",
+    "namespace": {
+     "id": 0,
+     "text": ""
+    },
+    "wikibase_item": "Q8037925",
+    "titles": {
+     "canonical": "Computational_neuroscience",
+     "normalized": "Computational neuroscience",
+     "display": "<span lang=\"en\" dir=\"ltr\"><span class=\"mw-page-title-main\">Computational neuroscience</span></span>"
+    },
+    "pageid": 271430,
+    "lang": "en",
+    "dir": "ltr",
+    "revision": "1365232321",
+    "tid": "719793f0-84b2-11f1-9ccb-0a32deb828fb",
+    "timestamp": "2026-07-21T03:15:37Z",
+    "description": "Branch of neuroscience",
+    "description_source": "local",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Computational_neuroscience",
+      "revisions": "https://en.wikipedia.org/wiki/Computational_neuroscience?action=history",
+      "edit": "https://en.wikipedia.org/wiki/Computational_neuroscience?action=edit",
+      "talk": "https://en.wikipedia.org/wiki/Talk:Computational_neuroscience"
+     },
+     "mobile": {
+      "page": "https://en.wikipedia.org/wiki/Computational_neuroscience",
+      "revisions": "https://en.wikipedia.org/wiki/Special:History/Computational_neuroscience",
+      "edit": "https://en.wikipedia.org/wiki/Computational_neuroscience?action=edit",
+      "talk": "https://en.wikipedia.org/wiki/Talk:Computational_neuroscience"
+     }
+    },
+    "extract": "Computational neuroscience is a branch of neuroscience which employs mathematics, computer science, theoretical analysis and abstractions of the brain to understand the principles that govern the development, structure, physiology and cognitive abilities of the nervous system.",
+    "extract_html": "<p><b>Computational neuroscience</b> is a branch of neuroscience which employs mathematics, computer science, theoretical analysis and abstractions of the brain to understand the principles that govern the development, structure, physiology and cognitive abilities of the nervous system.</p>"
+   }
+  },
+  {
+   "key": "GET en.wikipedia.org/w/api.php?action=parse&format=json&page=Computational+neuroscience&prop=sections",
+   "url": "https://en.wikipedia.org/w/api.php?action=parse&page=Computational+neuroscience&prop=sections&format=json",
+   "status": 200,
+   "body": {
+    "warnings": {
+     "main": {
+      "*": "Subscribe to the mediawiki-api-announce mailing list at <https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/> for notice of API deprecations and breaking changes. Use [[Special:ApiFeatureUsage]] to see usage of deprecated features by your application."
+     },
+     "parse": {
+      "*": "\"prop=sections\" has been deprecated. Please use \"prop=tocdata\" instead."
+     }
+    },
+    "parse": {
+     "title": "Computational neuroscience",
+     "pageid": 271430,
+     "sections": [
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "History",
+       "number": "1",
+       "index": "1",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 6172,
+       "anchor": "History",
+       "linkAnchor": "History"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Major topics",
+       "number": "2",
+       "index": "2",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 9926,
+       "anchor": "Major_topics",
+       "linkAnchor": "Major_topics"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Single-neuron modeling",
+       "number": "2.1",
+       "index": "3",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 10195,
+       "anchor": "Single-neuron_modeling",
+       "linkAnchor": "Single-neuron_modeling"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Modeling Neuron-glia interactions",
+       "number": "2.2",
+       "index": "4",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 14054,
+       "anchor": "Modeling_Neuron-glia_interactions",
+       "linkAnchor": "Modeling_Neuron-glia_interactions"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Development, axonal patterning, and guidance",
+       "number": "2.3",
+       "index": "5",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 16187,
+       "anchor": "Development,_axonal_patterning,_and_guidance",
+       "linkAnchor": "Development,_axonal_patterning,_and_guidance"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Sensory processing",
+       "number": "2.4",
+       "index": "6",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 17497,
+       "anchor": "Sensory_processing",
+       "linkAnchor": "Sensory_processing"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Motor control",
+       "number": "2.5",
+       "index": "7",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 20474,
+       "anchor": "Motor_control",
+       "linkAnchor": "Motor_control"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Memory and synaptic plasticity",
+       "number": "2.6",
+       "index": "8",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 20943,
+       "anchor": "Memory_and_synaptic_plasticity",
+       "linkAnchor": "Memory_and_synaptic_plasticity"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Behaviors of networks",
+       "number": "2.7",
+       "index": "9",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 21894,
+       "anchor": "Behaviors_of_networks",
+       "linkAnchor": "Behaviors_of_networks"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Visual attention, identification, and categorization",
+       "number": "2.8",
+       "index": "10",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 24903,
+       "anchor": "Visual_attention,_identification,_and_categorization",
+       "linkAnchor": "Visual_attention,_identification,_and_categorization"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Cognition, discrimination, and learning",
+       "number": "2.9",
+       "index": "11",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 26828,
+       "anchor": "Cognition,_discrimination,_and_learning",
+       "linkAnchor": "Cognition,_discrimination,_and_learning"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Consciousness",
+       "number": "2.10",
+       "index": "12",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 31410,
+       "anchor": "Consciousness",
+       "linkAnchor": "Consciousness"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Computational clinical neuroscience",
+       "number": "2.11",
+       "index": "13",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 32045,
+       "anchor": "Computational_clinical_neuroscience",
+       "linkAnchor": "Computational_clinical_neuroscience"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Predictive computational neuroscience",
+       "number": "2.12",
+       "index": "14",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 33248,
+       "anchor": "Predictive_computational_neuroscience",
+       "linkAnchor": "Predictive_computational_neuroscience"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Computational Psychiatry",
+       "number": "2.13",
+       "index": "15",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 34740,
+       "anchor": "Computational_Psychiatry",
+       "linkAnchor": "Computational_Psychiatry"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Technology",
+       "number": "3",
+       "index": "16",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 37446,
+       "anchor": "Technology",
+       "linkAnchor": "Technology"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Neuromorphic computing",
+       "number": "3.1",
+       "index": "17",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 37462,
+       "anchor": "Neuromorphic_computing",
+       "linkAnchor": "Neuromorphic_computing"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Software",
+       "number": "4",
+       "index": "18",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 38790,
+       "anchor": "Software",
+       "linkAnchor": "Software"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "See also",
+       "number": "5",
+       "index": "19",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 38989,
+       "anchor": "See_also",
+       "linkAnchor": "See_also"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "References",
+       "number": "6",
+       "index": "20",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 39631,
+       "anchor": "References",
+       "linkAnchor": "References"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Bibliography",
+       "number": "7",
+       "index": "21",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 39663,
+       "anchor": "Bibliography",
+       "linkAnchor": "Bibliography"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "See also",
+       "number": "8",
+       "index": "22",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 42504,
+       "anchor": "See_also_2",
+       "linkAnchor": "See_also_2"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Software",
+       "number": "8.1",
+       "index": "23",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 42518,
+       "anchor": "Software_2",
+       "linkAnchor": "Software_2"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "External links",
+       "number": "9",
+       "index": "24",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 43069,
+       "anchor": "External_links",
+       "linkAnchor": "External_links"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Journals",
+       "number": "9.1",
+       "index": "25",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 43110,
+       "anchor": "Journals",
+       "linkAnchor": "Journals"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Conferences",
+       "number": "9.2",
+       "index": "26",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 43677,
+       "anchor": "Conferences",
+       "linkAnchor": "Conferences"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Websites",
+       "number": "9.3",
+       "index": "27",
+       "fromtitle": "Computational_neuroscience",
+       "byteoffset": 44949,
+       "anchor": "Websites",
+       "linkAnchor": "Websites"
+      }
+     ],
+     "showtoc": ""
+    }
+   }
+  }
+ ]
+}

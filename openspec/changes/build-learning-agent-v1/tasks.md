@@ -36,14 +36,14 @@
 
 ## 3. Tools
 
-- [ ] 3.1 Record API fixtures once from the live public endpoints (RL happy path, neuroscience, niche topic, retracted paper, disambiguation page, book with object description, injected abstract)
-- [ ] 3.2 `tools/openalex.py`: `search_papers` and `read_paper` (abstract rebuilt, relevance order, optional date filter)
-- [ ] 3.3 `tools/openlibrary.py`: `search_books` and `read_book` (string or object description, redirects, optional TOC and ratings)
-- [ ] 3.4 `tools/wikipedia.py`: `search_wikipedia` and `read_wikipedia` (summary, sections, disambiguation reported)
-- [ ] 3.5 `tools/history.py` and `tools/skills.py` (`read_skill` limited to an enum)
-- [ ] 3.6 `tools/registry.py`: planner and reviewer tool sets, source cache writes, error observations, fixture or live transport
-- [ ] 3.7 Tool tests on recorded responses, including network errors as observations; check: tool tests pass
-- [ ] 3.8 Commit milestone 3
+- [x] 3.1 Record API fixtures once from the live public endpoints (RL happy path, neuroscience, niche topic, retracted paper, disambiguation page, book with object description, injected abstract)
+- [x] 3.2 `tools/openalex.py`: `search_papers` and `read_paper` (abstract rebuilt, relevance order, optional date filter)
+- [x] 3.3 `tools/openlibrary.py`: `search_books` and `read_book` (string or object description, redirects, optional TOC and ratings)
+- [x] 3.4 `tools/wikipedia.py`: `search_wikipedia` and `read_wikipedia` (summary, sections, disambiguation reported)
+- [x] 3.5 `tools/history.py` and `tools/skills.py` (`read_skill` limited to an enum)
+- [x] 3.6 `tools/registry.py`: planner and reviewer tool sets, source cache writes, error observations, fixture or live transport
+- [x] 3.7 Tool tests on recorded responses, including network errors as observations; check: tool tests pass
+- [x] 3.8 Commit milestone 3
 
 ## 4. Skills
 

@@ -1,0 +1,1306 @@
+{
+ "label": "Recorded from the live public API (no model calls); replayed in the scripted fixture.",
+ "recorded_on": "2026-10-21",
+ "recordings": [
+  {
+   "key": "GET api.openalex.org/works?per-page=5&search=medieval+icelandic+falconry+manuscripts&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships",
+   "url": "https://api.openalex.org/works?search=medieval+icelandic+falconry+manuscripts&per-page=5&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships",
+   "status": 200,
+   "body": {
+    "meta": {
+     "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+     "count": 39,
+     "db_response_time_ms": 42,
+     "page": 1,
+     "per_page": 5,
+     "groups_count": null,
+     "x_query": {
+      "oql": "get works where full text has (medieval icelandic falconry manuscripts)",
+      "x_new_oql": "get works with (medieval icelandic falconry manuscripts) in the full text",
+      "oqo": {
+       "get_rows": "works",
+       "filter_rows": [
+        {
+         "column_id": "fulltext.search",
+         "value": "medieval icelandic falconry manuscripts",
+         "operator": "has"
+        }
+       ]
+      },
+      "url": "/works?filter=fulltext.search:medieval icelandic falconry manuscripts&per_page=5"
+     },
+     "cost_usd": 0.001
+    },
+    "results": [
+     {
+      "id": "https://openalex.org/W2402750992",
+      "display_name": "A Falconer's Ritual: A study of the cognitive and spiritual dimensions of pre-Christian Scandinavian falconry",
+      "publication_year": 2015,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "pmh:oai:skemman.is:1946/21042",
+       "doi": null,
+       "is_oa": true,
+       "landing_page_url": "http://hdl.handle.net/1946/21042",
+       "pdf_url": "http://hdl.handle.net/1946/21042",
+       "source": {
+        "id": "https://openalex.org/S4377196131",
+        "display_name": "Skemman",
+        "issn_l": null,
+        "issn": null,
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": null,
+        "host_organization_name": null,
+        "host_organization_lineage": [],
+        "host_organization_lineage_names": [],
+        "type": "repository"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "submittedVersion",
+       "is_accepted": false,
+       "is_published": false,
+       "raw_source_name": "",
+       "raw_type": "Thesis"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5019099437",
+         "display_name": "Karyn Bellamy-Dagneau",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Karyn Bellamy-Dagneau",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W3108306191",
+      "display_name": "Tracing the Human-Avian Relationship in Iceland",
+      "publication_year": 2020,
+      "cited_by_count": 3,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "pmh:oai:academicworks.cuny.edu:hc_sas_etds-1606",
+       "doi": null,
+       "is_oa": true,
+       "landing_page_url": "https://academicworks.cuny.edu/hc_sas_etds/628",
+       "pdf_url": "https://academicworks.cuny.edu/cgi/viewcontent.cgi?article=1606&context=hc_sas_etds",
+       "source": {
+        "id": "https://openalex.org/S4377196304",
+        "display_name": "CUNY Academic Works (City University of New York)",
+        "issn_l": null,
+        "issn": null,
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/I174216632",
+        "host_organization_name": "City University of New York",
+        "host_organization_lineage": [
+         "https://openalex.org/I174216632"
+        ],
+        "host_organization_lineage_names": [],
+        "type": "repository"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "submittedVersion",
+       "is_accepted": false,
+       "is_published": false,
+       "raw_source_name": "Theses and Dissertations",
+       "raw_type": "thesis"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5066346472",
+         "display_name": "Melanie Sua",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Melanie Sua",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W2527452551",
+      "display_name": "King Arthur and Medieval Knights",
+      "publication_year": 2015,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "pmh:oai:ruj.uj.edu.pl:item/77462",
+       "doi": null,
+       "is_oa": true,
+       "landing_page_url": "http://www.ejournals.eu/ZG/2015/Zeszyt-5/art/7089/",
+       "pdf_url": "http://www.ejournals.eu/ZG/2015/Zeszyt-5/art/7089/",
+       "source": {
+        "id": "https://openalex.org/S4306401249",
+        "display_name": "Jagiellonian University Repository (Jagiellonian University)",
+        "issn_l": null,
+        "issn": null,
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/I126596746",
+        "host_organization_name": "Jagiellonian University",
+        "host_organization_lineage": [
+         "https://openalex.org/I126596746"
+        ],
+        "host_organization_lineage_names": [],
+        "type": "repository"
+       },
+       "license": "other-oa",
+       "license_id": "https://openalex.org/licenses/other-oa",
+       "version": "submittedVersion",
+       "is_accepted": false,
+       "is_published": false,
+       "raw_source_name": null,
+       "raw_type": "info:eu-repo/semantics/article"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5013950946",
+         "display_name": "Renata Jawniak",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Renata Jawniak",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W3084703044",
+      "display_name": "The Fish Lands: German trade with Iceland, Shetland and the Faroe Islands in the late 15th and 16th Century",
+      "publication_year": 2020,
+      "cited_by_count": 13,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "pmh:oai:aleph.bib-bvb.de:BVB01-032189451",
+       "doi": "https://doi.org/10.1515/9783110655575",
+       "is_oa": true,
+       "landing_page_url": "https://directory.doabooks.org/handle/20.500.12854/47709",
+       "pdf_url": null,
+       "source": null,
+       "license": "cc-by-nc-nd",
+       "license_id": "https://openalex.org/licenses/cc-by-nc-nd",
+       "version": "submittedVersion",
+       "is_accepted": false,
+       "is_published": false,
+       "raw_source_name": null,
+       "raw_type": "Hochschulschrift"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5000968825",
+         "display_name": "Bart Holterman",
+         "orcid": "https://orcid.org/0000-0002-6414-4092",
+         "observed_orcids": [
+          "https://orcid.org/0000-0002-6414-4092"
+         ]
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Bart Holterman",
+        "raw_affiliation_strings": [],
+        "raw_orcid": "https://orcid.org/0000-0002-6414-4092",
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W2587973845",
+      "display_name": "\"Ne canstu me noght knowe?\": Disguise, Exile and Medieval Romance",
+      "publication_year": 2014,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "mag:2587973845",
+       "doi": null,
+       "is_oa": false,
+       "landing_page_url": "https://qspace.library.queensu.ca/handle/1974/12443",
+       "pdf_url": null,
+       "source": null,
+       "license": null,
+       "license_id": null,
+       "version": null,
+       "is_accepted": false,
+       "is_published": false,
+       "raw_source_name": null,
+       "raw_type": null
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5089130464",
+         "display_name": "Matthew Scribner",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Matthew Scribner",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     }
+    ],
+    "group_by": []
+   }
+  },
+  {
+   "key": "GET openlibrary.org/search.json?fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Cedition_count%2Csubject%2Cratings_average%2Cratings_count%2Cpublisher&limit=5&q=medieval+icelandic+falconry+manuscripts",
+   "url": "https://openlibrary.org/search.json?q=medieval+icelandic+falconry+manuscripts&limit=5&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Cedition_count%2Csubject%2Cratings_average%2Cratings_count%2Cpublisher",
+   "status": 200,
+   "body": {
+    "numFound": 0,
+    "start": 0,
+    "numFoundExact": true,
+    "num_found": 0,
+    "documentation_url": "https://openlibrary.org/dev/docs/api/search",
+    "q": "medieval icelandic falconry manuscripts",
+    "offset": null,
+    "docs": []
+   }
+  },
+  {
+   "key": "GET en.wikipedia.org/w/api.php?action=query&format=json&list=search&srlimit=3&srsearch=medieval+icelandic+falconry+manuscripts",
+   "url": "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=medieval+icelandic+falconry+manuscripts&srlimit=3&format=json",
+   "status": 200,
+   "body": {
+    "batchcomplete": "",
+    "continue": {
+     "sroffset": 3,
+     "continue": "-||"
+    },
+    "query": {
+     "searchinfo": {
+      "totalhits": 6
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Falconry",
+       "pageid": 169696,
+       "size": 88489,
+       "wordcount": 10185,
+       "snippet": "<span class=\"searchmatch\">Falconry</span> is the hunting of wild animals in their natural state and habitat by means of a trained bird of prey. Small animals are hunted; squirrels and",
+       "timestamp": "2026-10-16T13:06:00Z"
+      },
+      {
+       "ns": 0,
+       "title": "Medieval hunting",
+       "pageid": 1858609,
+       "size": 35523,
+       "wordcount": 4811,
+       "snippet": "ISBN 9780713472462. Robin S. Oggins (2004). The Kings and Their Hawks: <span class=\"searchmatch\">Falconry</span> in <span class=\"searchmatch\">Medieval</span> England. Yale University Press. p. 15. ISBN 978-0-300-10058-7. &quot;Most",
+       "timestamp": "2026-08-01T00:08:43Z"
+      },
+      {
+       "ns": 0,
+       "title": "Kenning",
+       "pageid": 16788,
+       "size": 33504,
+       "wordcount": 3925,
+       "snippet": "strongly associated with Old Norse–<span class=\"searchmatch\">Icelandic</span> and Old English alliterative verse. They continued to be a feature of <span class=\"searchmatch\">Icelandic</span> poetry (including rímur) for centuries",
+       "timestamp": "2026-10-08T13:02:11Z"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "GET api.openalex.org/works?per-page=5&search=medieval+falconry&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships",
+   "url": "https://api.openalex.org/works?search=medieval+falconry&per-page=5&select=id%2Cdisplay_name%2Cpublication_year%2Ccited_by_count%2Cis_retracted%2Cprimary_location%2Cauthorships",
+   "status": 200,
+   "body": {
+    "meta": {
+     "notice": "No API key, so this request shares one free daily budget ($0.10) with everyone on your network's IP address. Get a free key with its own $1/day at https://openalex.org/settings/api and add api_key=YOUR_KEY to your requests. An AI agent can get one for its user in one call: POST https://api.openalex.org/api-keys with {\"email\": \"<your user's email>\"}; we email them a link, and the key works once they click it. Docs for agents: https://help.openalex.org/llms.txt",
+     "count": 976,
+     "db_response_time_ms": 41,
+     "page": 1,
+     "per_page": 5,
+     "groups_count": null,
+     "x_query": {
+      "oql": "get works where full text has (medieval falconry)",
+      "x_new_oql": "get works with (medieval falconry) in the full text",
+      "oqo": {
+       "get_rows": "works",
+       "filter_rows": [
+        {
+         "column_id": "fulltext.search",
+         "value": "medieval falconry",
+         "operator": "has"
+        }
+       ]
+      },
+      "url": "/works?filter=fulltext.search:medieval falconry&per_page=5"
+     },
+     "cost_usd": 0.001
+    },
+    "results": [
+     {
+      "id": "https://openalex.org/W4416117656",
+      "display_name": ": The Art of Medieval Falconry",
+      "publication_year": 2025,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.1086/737915",
+       "doi": "https://doi.org/10.1086/737915",
+       "is_oa": false,
+       "landing_page_url": "https://doi.org/10.1086/737915",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4210194858",
+        "display_name": "Sixteenth Century Journal",
+        "issn_l": "0361-0160",
+        "issn": [
+         "0361-0160",
+         "2326-0726"
+        ],
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [
+         "anvur-class-a",
+         "anvur-scientific",
+         "jufo-2",
+         "norway-2",
+         "poland-70",
+         "russia-white-list-4",
+         "vabb-shw"
+        ],
+        "host_organization": "https://openalex.org/P4310315704",
+        "host_organization_name": "Truman State University",
+        "host_organization_lineage": [
+         "https://openalex.org/P4310315704"
+        ],
+        "host_organization_lineage_names": [
+         "Truman State University"
+        ],
+        "type": "journal"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": "The Sixteenth Century Journal",
+       "raw_type": "journal-article"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5067601508",
+         "display_name": "Brian G. H. Ditcham",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Brian G. H. Ditcham",
+        "raw_affiliation_strings": [
+         "Wellington, Telford, Shropshire, UK"
+        ],
+        "raw_orcid": null,
+        "affiliations": [
+         {
+          "raw_affiliation_string": "Wellington, Telford, Shropshire, UK",
+          "institution_ids": []
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W2905034345",
+      "display_name": "The Hawk of the Castle: A Story of Medieval Falconry by D. Smith",
+      "publication_year": 2018,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.20361/dr29398",
+       "doi": "https://doi.org/10.20361/dr29398",
+       "is_oa": true,
+       "landing_page_url": "https://doi.org/10.20361/dr29398",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4210225195",
+        "display_name": "The Deakin Review of Children s Literature",
+        "issn_l": "1927-1484",
+        "issn": [
+         "1927-1484"
+        ],
+        "is_oa": true,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/P4310320379",
+        "host_organization_name": "University of Alberta Library",
+        "host_organization_lineage": [
+         "https://openalex.org/P4310320379",
+         "https://openalex.org/P4310313082"
+        ],
+        "host_organization_lineage_names": [
+         "University of Alberta Library",
+         "University of Alberta"
+        ],
+        "type": "journal"
+       },
+       "license": "cc-by",
+       "license_id": "https://openalex.org/licenses/cc-by",
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": "The Deakin Review of Children's Literature",
+       "raw_type": "journal-article"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5076638342",
+         "display_name": "Arwen Thysse",
+         "orcid": "https://orcid.org/0000-0003-2482-9967",
+         "observed_orcids": [
+          "https://orcid.org/0000-0003-2482-9967"
+         ]
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Arwen Thysse",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W4231005722",
+      "display_name": "The Hawk of the Castle: A Story of Medieval Falconry by Danna Smith",
+      "publication_year": 2017,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.1353/bcc.2017.0317",
+       "doi": "https://doi.org/10.1353/bcc.2017.0317",
+       "is_oa": false,
+       "landing_page_url": "https://doi.org/10.1353/bcc.2017.0317",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S1032301211",
+        "display_name": "Bulletin of the Center for Children's Books./Bulletin of the Center for Children's Books",
+        "issn_l": "0008-9036",
+        "issn": [
+         "0008-9036",
+         "1558-6766"
+        ],
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [
+         "jufo-1"
+        ],
+        "host_organization": "https://openalex.org/P4310315678",
+        "host_organization_name": "Johns Hopkins University Press",
+        "host_organization_lineage": [
+         "https://openalex.org/P4310315678",
+         "https://openalex.org/P4310316510"
+        ],
+        "host_organization_lineage_names": [
+         "Johns Hopkins University Press",
+         "Johns Hopkins University"
+        ],
+        "type": "journal"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": "Bulletin of the Center for Children's Books",
+       "raw_type": "journal-article"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5038163975",
+         "display_name": "Elizabeth Bush",
+         "orcid": "https://orcid.org/0000-0003-4940-7015",
+         "observed_orcids": [
+          "https://orcid.org/0000-0003-4940-7015"
+         ]
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Elizabeth Bush",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W4417215592",
+      "display_name": "Yanis Hadjinicolaou, The Art of Medieval Falconry . London: Reaktion Books, 2024, 232 pp., 74 color images.",
+      "publication_year": 2024,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "doi:10.3726/med.2024.01.27",
+       "doi": "https://doi.org/10.3726/med.2024.01.27",
+       "is_oa": true,
+       "landing_page_url": "https://doi.org/10.3726/med.2024.01.27",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4210169243",
+        "display_name": "Mediaevistik",
+        "issn_l": "0934-7453",
+        "issn": [
+         "0934-7453",
+         "2199-806X"
+        ],
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [
+         "anvur-class-a",
+         "anvur-scientific",
+         "jufo-1"
+        ],
+        "host_organization": null,
+        "host_organization_name": null,
+        "host_organization_lineage": [],
+        "host_organization_lineage_names": [],
+        "type": "journal"
+       },
+       "license": "cc-by",
+       "license_id": "https://openalex.org/licenses/cc-by",
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": "Mediaevistik",
+       "raw_type": "journal-article"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": "https://openalex.org/A5069825706",
+         "display_name": "Albrecht Classen",
+         "orcid": "https://orcid.org/0000-0002-3878-319X",
+         "observed_orcids": [
+          "https://orcid.org/0000-0002-3878-319X"
+         ]
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Albrecht Classen",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     },
+     {
+      "id": "https://openalex.org/W2413017457",
+      "display_name": "[The original German scholarly literature of medieval falconry and the history of its scientific research].",
+      "publication_year": 2007,
+      "cited_by_count": 0,
+      "is_retracted": false,
+      "primary_location": {
+       "id": "pmid:18354899",
+       "doi": null,
+       "is_oa": false,
+       "landing_page_url": "https://pubmed.ncbi.nlm.nih.gov/18354899",
+       "pdf_url": null,
+       "source": {
+        "id": "https://openalex.org/S4306525036",
+        "display_name": "PubMed",
+        "issn_l": null,
+        "issn": null,
+        "is_oa": false,
+        "is_in_doaj": false,
+        "is_core": false,
+        "listed_in": [],
+        "host_organization": "https://openalex.org/I1299303238",
+        "host_organization_name": "National Institutes of Health",
+        "host_organization_lineage": [
+         "https://openalex.org/I1299303238"
+        ],
+        "host_organization_lineage_names": [],
+        "type": "repository"
+       },
+       "license": null,
+       "license_id": null,
+       "version": "publishedVersion",
+       "is_accepted": true,
+       "is_published": true,
+       "raw_source_name": "Wurzburger medizinhistorische Mitteilungen",
+       "raw_type": "English Abstract"
+      },
+      "authorships": [
+       {
+        "author_position": "first",
+        "author": {
+         "id": null,
+         "display_name": "Martina Giese",
+         "orcid": null,
+         "observed_orcids": []
+        },
+        "institutions": [],
+        "countries": [],
+        "is_corresponding": true,
+        "raw_author_name": "Martina Giese",
+        "raw_affiliation_strings": [],
+        "raw_orcid": null,
+        "affiliations": []
+       }
+      ]
+     }
+    ],
+    "group_by": []
+   }
+  },
+  {
+   "key": "GET openlibrary.org/search.json?fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Cedition_count%2Csubject%2Cratings_average%2Cratings_count%2Cpublisher&limit=5&q=medieval+falconry",
+   "url": "https://openlibrary.org/search.json?q=medieval+falconry&limit=5&fields=key%2Ctitle%2Cauthor_name%2Cfirst_publish_year%2Cedition_count%2Csubject%2Cratings_average%2Cratings_count%2Cpublisher",
+   "status": 200,
+   "body": {
+    "numFound": 33,
+    "start": 0,
+    "numFoundExact": true,
+    "num_found": 33,
+    "documentation_url": "https://openlibrary.org/dev/docs/api/search",
+    "q": "medieval falconry",
+    "offset": null,
+    "docs": [
+     {
+      "author_name": [
+       "Danna Smith"
+      ],
+      "edition_count": 2,
+      "first_publish_year": 2017,
+      "key": "/works/OL20054031W",
+      "publisher": [
+       "Candlewick Press",
+       "Walker Books, Limited"
+      ],
+      "title": "The hawk of the castle",
+      "subject": [
+       "Falconry",
+       "Juvenile fiction",
+       "Juvenile literature",
+       "Fiction",
+       "Children's fiction",
+       "Stories in rhyme",
+       "Middle ages, fiction",
+       "Falconry, fiction",
+       "Falconry -- Juvenile literature",
+       "Falconry -- Juvenile fiction",
+       "Falconry -- Fiction"
+      ]
+     },
+     {
+      "author_name": [
+       "Yannis Hadjinicolaou"
+      ],
+      "edition_count": 2,
+      "first_publish_year": 2024,
+      "key": "/works/OL37967699W",
+      "publisher": [
+       "Reaktion Books, Limited"
+      ],
+      "title": "Art of Medieval Falconry"
+     },
+     {
+      "author_name": [
+       "Robin S. Oggins"
+      ],
+      "edition_count": 2,
+      "first_publish_year": 2008,
+      "key": "/works/OL21432130W",
+      "publisher": [
+       "Yale University Press"
+      ],
+      "title": "Kings and Their Hawks",
+      "subject": [
+       "Falconry",
+       "Great britain, kings and rulers"
+      ]
+     },
+     {
+      "author_name": [
+       "Tony Hunt"
+      ],
+      "edition_count": 2,
+      "first_publish_year": 2009,
+      "key": "/works/OL20244729W",
+      "publisher": [
+       "Society for the Study of Medieval Languages and Literature",
+       "Medium Aevum Monographs / Ssmll"
+      ],
+      "title": "Three Anglo-Norman Treatises on Falconry",
+      "subject": [
+       "Falconry",
+       "Early works to 1800",
+       "Manuscripts, Anglo-Norman",
+       "Manuscripts, Latin (Medieval and modern)"
+      ]
+     },
+     {
+      "author_name": [
+       "Sara Petrosillo"
+      ],
+      "edition_count": 1,
+      "first_publish_year": 2023,
+      "key": "/works/OL28421256W",
+      "publisher": [
+       "Ohio State University Press"
+      ],
+      "title": "Hawking Women"
+     }
+    ]
+   }
+  },
+  {
+   "key": "GET en.wikipedia.org/w/api.php?action=query&format=json&list=search&srlimit=3&srsearch=medieval+falconry",
+   "url": "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=medieval+falconry&srlimit=3&format=json",
+   "status": 200,
+   "body": {
+    "batchcomplete": "",
+    "continue": {
+     "sroffset": 3,
+     "continue": "-||"
+    },
+    "query": {
+     "searchinfo": {
+      "totalhits": 222
+     },
+     "search": [
+      {
+       "ns": 0,
+       "title": "Falconry",
+       "pageid": 169696,
+       "size": 88489,
+       "wordcount": 10185,
+       "snippet": "<span class=\"searchmatch\">Falconry</span> is the hunting of wild animals in their natural state and habitat by means of a trained bird of prey. Small animals are hunted; squirrels and",
+       "timestamp": "2026-10-16T13:06:00Z"
+      },
+      {
+       "ns": 0,
+       "title": "Mews (falconry)",
+       "pageid": 19061979,
+       "size": 2824,
+       "wordcount": 282,
+       "snippet": "In <span class=\"searchmatch\">falconry</span>, a mews is a birdhouse designed to house one or more birds of prey. In <span class=\"searchmatch\">falconry</span> there are two types of mews: the freeloft mews and traditional",
+       "timestamp": "2024-12-01T08:48:30Z"
+      },
+      {
+       "ns": 0,
+       "title": "Kerdeston Hawking Book",
+       "pageid": 34189123,
+       "size": 1570,
+       "wordcount": 173,
+       "snippet": "manuscript dating from the 15th century, containing information about <span class=\"searchmatch\">medieval</span> <span class=\"searchmatch\">falconry</span> practices. The Kerdeson Hawking Book was produced for Sir Thomas Kerdeston",
+       "timestamp": "2024-06-01T01:01:42Z"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "key": "GET en.wikipedia.org/api/rest_v1/page/summary/Falconry?",
+   "url": "https://en.wikipedia.org/api/rest_v1/page/summary/Falconry",
+   "status": 200,
+   "body": {
+    "type": "standard",
+    "title": "Falconry",
+    "displaytitle": "<span lang=\"en\" dir=\"ltr\"><span class=\"mw-page-title-main\">Falconry</span></span>",
+    "namespace": {
+     "id": 0,
+     "text": ""
+    },
+    "wikibase_item": "Q211011",
+    "titles": {
+     "canonical": "Falconry",
+     "normalized": "Falconry",
+     "display": "<span lang=\"en\" dir=\"ltr\"><span class=\"mw-page-title-main\">Falconry</span></span>"
+    },
+    "pageid": 169696,
+    "thumbnail": {
+     "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0b/GoshawkFalconry.jpg/330px-GoshawkFalconry.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+     "width": 330,
+     "height": 352
+    },
+    "originalimage": {
+     "source": "https://upload.wikimedia.org/wikipedia/commons/0/0b/GoshawkFalconry.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail_unscaled",
+     "width": 516,
+     "height": 551
+    },
+    "lang": "en",
+    "dir": "ltr",
+    "revision": "1380554640",
+    "tid": "5548aca1-c962-11f1-b34f-ebd01512de19",
+    "timestamp": "2026-10-16T13:06:00Z",
+    "description": "Hunting with a trained bird of prey",
+    "description_source": "local",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Falconry",
+      "revisions": "https://en.wikipedia.org/wiki/Falconry?action=history",
+      "edit": "https://en.wikipedia.org/wiki/Falconry?action=edit",
+      "talk": "https://en.wikipedia.org/wiki/Talk:Falconry"
+     },
+     "mobile": {
+      "page": "https://en.wikipedia.org/wiki/Falconry",
+      "revisions": "https://en.wikipedia.org/wiki/Special:History/Falconry",
+      "edit": "https://en.wikipedia.org/wiki/Falconry?action=edit",
+      "talk": "https://en.wikipedia.org/wiki/Talk:Falconry"
+     }
+    },
+    "extract": "Falconry is the hunting of wild animals in their natural state and habitat by means of a trained bird of prey. Small animals are hunted; squirrels and rabbits often fall prey to these birds. Two traditional terms are used to describe a person involved in falconry: a \"falconer\" flies a falcon; an \"austringer\" keeps Eurasian goshawks and uses accipiters for hunting. In modern falconry, the red-tailed hawk, Harris's hawk, and the peregrine falcon are some of the more commonly used birds of prey. The practice of hunting with a conditioned falconry bird is also called hawking or \"gamehawking\", although the words hawking and hawker have become used so much to refer to petty traveling traders, that the terms \"falconer\" and \"falconry\" now apply to most use of trained birds of prey to catch game. However, many contemporary practitioners still use these words in their original meaning.",
+    "extract_html": "<p><b>Falconry</b> is the hunting of wild animals in their natural state and habitat by means of a trained bird of prey. Small animals are hunted; squirrels and rabbits often fall prey to these birds. Two traditional terms are used to describe a person involved in falconry: a \"falconer\" flies a falcon; an \"austringer\" keeps Eurasian goshawks and uses accipiters for hunting. In modern falconry, the red-tailed hawk, Harris's hawk, and the peregrine falcon are some of the more commonly used birds of prey. The practice of hunting with a conditioned falconry bird is also called <b>hawking</b> or \"gamehawking\", although the words <span class=\"extiw\">hawking</span> and hawker have become used so much to refer to petty traveling traders, that the terms \"falconer\" and \"falconry\" now apply to most use of trained birds of prey to catch game. However, many contemporary practitioners still use these words in their original meaning.</p>"
+   }
+  },
+  {
+   "key": "GET en.wikipedia.org/w/api.php?action=parse&format=json&page=Falconry&prop=sections",
+   "url": "https://en.wikipedia.org/w/api.php?action=parse&page=Falconry&prop=sections&format=json",
+   "status": 200,
+   "body": {
+    "warnings": {
+     "main": {
+      "*": "Subscribe to the mediawiki-api-announce mailing list at <https://lists.wikimedia.org/postorius/lists/mediawiki-api-announce.lists.wikimedia.org/> for notice of API deprecations and breaking changes. Use [[Special:ApiFeatureUsage]] to see usage of deprecated features by your application."
+     },
+     "parse": {
+      "*": "\"prop=sections\" has been deprecated. Please use \"prop=tocdata\" instead."
+     }
+    },
+    "parse": {
+     "title": "Falconry",
+     "pageid": 169696,
+     "sections": [
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Birds used in contemporary falconry",
+       "number": "1",
+       "index": "1",
+       "fromtitle": "Falconry",
+       "byteoffset": 3454,
+       "anchor": "Birds_used_in_contemporary_falconry",
+       "linkAnchor": "Birds_used_in_contemporary_falconry"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Species for beginners",
+       "number": "1.1",
+       "index": "2",
+       "fromtitle": "Falconry",
+       "byteoffset": 4321,
+       "anchor": "Species_for_beginners",
+       "linkAnchor": "Species_for_beginners"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Soaring hawks and the common buzzard (<i>Buteo</i>)",
+       "number": "1.2",
+       "index": "3",
+       "fromtitle": "Falconry",
+       "byteoffset": 6360,
+       "anchor": "Soaring_hawks_and_the_common_buzzard_(Buteo)",
+       "linkAnchor": "Soaring_hawks_and_the_common_buzzard_(Buteo)"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Harris's hawk (<i>Parabuteo unicinctus</i>)",
+       "number": "1.3",
+       "index": "4",
+       "fromtitle": "Falconry",
+       "byteoffset": 7186,
+       "anchor": "Harris's_hawk_(Parabuteo_unicinctus)",
+       "linkAnchor": "Harris's_hawk_(Parabuteo_unicinctus)"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "True hawks (<i>Astur</i> and <i>Accipiter</i>)",
+       "number": "1.4",
+       "index": "5",
+       "fromtitle": "Falconry",
+       "byteoffset": 8249,
+       "anchor": "True_hawks_(Astur_and_Accipiter)",
+       "linkAnchor": "True_hawks_(Astur_and_Accipiter)"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Harriers (<i>Circus</i>)",
+       "number": "1.5",
+       "index": "6",
+       "fromtitle": "Falconry",
+       "byteoffset": 8877,
+       "anchor": "Harriers_(Circus)",
+       "linkAnchor": "Harriers_(Circus)"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Falcons (<i>Falco</i>)",
+       "number": "1.6",
+       "index": "7",
+       "fromtitle": "Falconry",
+       "byteoffset": 9488,
+       "anchor": "Falcons_(Falco)",
+       "linkAnchor": "Falcons_(Falco)"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Owls (Strigidae)",
+       "number": "1.7",
+       "index": "8",
+       "fromtitle": "Falconry",
+       "byteoffset": 11067,
+       "anchor": "Owls_(Strigidae)",
+       "linkAnchor": "Owls_(Strigidae)"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Large eagles (<i>Aquila</i>)",
+       "number": "1.8",
+       "index": "9",
+       "fromtitle": "Falconry",
+       "byteoffset": 12452,
+       "anchor": "Large_eagles_(Aquila)",
+       "linkAnchor": "Large_eagles_(Aquila)"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Sea eagles (<i>Haliaeetus</i>)",
+       "number": "1.9",
+       "index": "10",
+       "fromtitle": "Falconry",
+       "byteoffset": 16052,
+       "anchor": "Sea_eagles_(Haliaeetus)",
+       "linkAnchor": "Sea_eagles_(Haliaeetus)"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Husbandry, training, and equipment",
+       "number": "2",
+       "index": "11",
+       "fromtitle": "Falconry",
+       "byteoffset": 17180,
+       "anchor": "Husbandry,_training,_and_equipment",
+       "linkAnchor": "Husbandry,_training,_and_equipment"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Falconry around the world",
+       "number": "3",
+       "index": "12",
+       "fromtitle": "Falconry",
+       "byteoffset": 17299,
+       "anchor": "Falconry_around_the_world",
+       "linkAnchor": "Falconry_around_the_world"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Falconry today",
+       "number": "3.1",
+       "index": "13",
+       "fromtitle": "Falconry",
+       "byteoffset": 23459,
+       "anchor": "Falconry_today",
+       "linkAnchor": "Falconry_today"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Clubs and organizations",
+       "number": "4",
+       "index": "14",
+       "fromtitle": "Falconry",
+       "byteoffset": 26776,
+       "anchor": "Clubs_and_organizations",
+       "linkAnchor": "Clubs_and_organizations"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Captive breeding and conservation",
+       "number": "5",
+       "index": "15",
+       "fromtitle": "Falconry",
+       "byteoffset": 29010,
+       "anchor": "Captive_breeding_and_conservation",
+       "linkAnchor": "Captive_breeding_and_conservation"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Hybrid falcons",
+       "number": "6",
+       "index": "16",
+       "fromtitle": "Falconry",
+       "byteoffset": 33161,
+       "anchor": "Hybrid_falcons",
+       "linkAnchor": "Hybrid_falcons"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Artificial selection and domestication",
+       "number": "7",
+       "index": "17",
+       "fromtitle": "Falconry",
+       "byteoffset": 35361,
+       "anchor": "Artificial_selection_and_domestication",
+       "linkAnchor": "Artificial_selection_and_domestication"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Escaped falconry birds",
+       "number": "8",
+       "index": "18",
+       "fromtitle": "Falconry",
+       "byteoffset": 36512,
+       "anchor": "Escaped_falconry_birds",
+       "linkAnchor": "Escaped_falconry_birds"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Regulations",
+       "number": "9",
+       "index": "19",
+       "fromtitle": "Falconry",
+       "byteoffset": 38538,
+       "anchor": "Regulations",
+       "linkAnchor": "Regulations"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "In Great Britain",
+       "number": "9.1",
+       "index": "20",
+       "fromtitle": "Falconry",
+       "byteoffset": 38555,
+       "anchor": "In_Great_Britain",
+       "linkAnchor": "In_Great_Britain"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "In the United States",
+       "number": "9.2",
+       "index": "21",
+       "fromtitle": "Falconry",
+       "byteoffset": 40485,
+       "anchor": "In_the_United_States",
+       "linkAnchor": "In_the_United_States"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "History",
+       "number": "10",
+       "index": "22",
+       "fromtitle": "Falconry",
+       "byteoffset": 44976,
+       "anchor": "History",
+       "linkAnchor": "History"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Timeline",
+       "number": "10.1",
+       "index": "23",
+       "fromtitle": "Falconry",
+       "byteoffset": 53524,
+       "anchor": "Timeline",
+       "linkAnchor": "Timeline"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Falconry in Britain in early 12th century",
+       "number": "10.2",
+       "index": "24",
+       "fromtitle": "Falconry",
+       "byteoffset": 62965,
+       "anchor": "Falconry_in_Britain_in_early_12th_century",
+       "linkAnchor": "Falconry_in_Britain_in_early_12th_century"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "The <i>Book of St Albans</i>",
+       "number": "10.3",
+       "index": "25",
+       "fromtitle": "Falconry",
+       "byteoffset": 63878,
+       "anchor": "The_Book_of_St_Albans",
+       "linkAnchor": "The_Book_of_St_Albans"
+      },
+      {
+       "toclevel": 2,
+       "level": "3",
+       "line": "Falconry in Britain in 1973",
+       "number": "10.4",
+       "index": "26",
+       "fromtitle": "Falconry",
+       "byteoffset": 67621,
+       "anchor": "Falconry_in_Britain_in_1973",
+       "linkAnchor": "Falconry_in_Britain_in_1973"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Intangible cultural heritage",
+       "number": "11",
+       "index": "27",
+       "fromtitle": "Falconry",
+       "byteoffset": 69298,
+       "anchor": "Intangible_cultural_heritage",
+       "linkAnchor": "Intangible_cultural_heritage"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Literature and film",
+       "number": "12",
+       "index": "28",
+       "fromtitle": "Falconry",
+       "byteoffset": 71564,
+       "anchor": "Literature_and_film",
+       "linkAnchor": "Literature_and_film"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "English language words and idioms derived from falconry",
+       "number": "13",
+       "index": "29",
+       "fromtitle": "Falconry",
+       "byteoffset": 80355,
+       "anchor": "English_language_words_and_idioms_derived_from_falconry",
+       "linkAnchor": "English_language_words_and_idioms_derived_from_falconry"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "See also",
+       "number": "14",
+       "index": "30",
+       "fromtitle": "Falconry",
+       "byteoffset": 82325,
+       "anchor": "See_also",
+       "linkAnchor": "See_also"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Notes",
+       "number": "15",
+       "index": "31",
+       "fromtitle": "Falconry",
+       "byteoffset": 82686,
+       "anchor": "Notes",
+       "linkAnchor": "Notes"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "References",
+       "number": "16",
+       "index": "32",
+       "fromtitle": "Falconry",
+       "byteoffset": 82710,
+       "anchor": "References",
+       "linkAnchor": "References"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "Further reading",
+       "number": "17",
+       "index": "33",
+       "fromtitle": "Falconry",
+       "byteoffset": 82738,
+       "anchor": "Further_reading",
+       "linkAnchor": "Further_reading"
+      },
+      {
+       "toclevel": 1,
+       "level": "2",
+       "line": "External links",
+       "number": "18",
+       "index": "34",
+       "fromtitle": "Falconry",
+       "byteoffset": 87835,
+       "anchor": "External_links",
+       "linkAnchor": "External_links"
+      }
+     ],
+     "showtoc": ""
+    }
+   }
+  }
+ ]
+}

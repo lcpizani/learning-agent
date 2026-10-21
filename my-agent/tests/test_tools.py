@@ -1,0 +1,184 @@
+"""Milestone 3: the eight read-only tools, on recorded responses (no network)."""
+
+import json
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+
+from app.config import load_settings
+from app.schemas import AddResource, LearnerItem, Plan, Project
+from app.domain import versions
+from app.tools.http import RecordedTransport, recording_key, source_client
+from app.tools.openalex import rebuild_abstract
+from app.tools.registry import PLANNER_TOOLS, REVIEWER_TOOLS, ToolBox
+from app.trace import Trace
+from tests.domain_fixtures import NOW, accepted_plan
+
+SETTINGS = load_settings({"LEARNING_AGENT_MODE": "fixture"})
+
+
+def box(plan: Plan | None = None, transport=None, trace=None):
+    project = Project(id="p", title="t", last_learner_activity_at=datetime.now(UTC), created_at=datetime.now(UTC))
+    http = source_client(SETTINGS, transport) if transport else None
+    return ToolBox(SETTINGS, project, plan, http=http, trace=trace)
+
+
+def call(b, tool, **args):
+    return json.loads(b.call(tool, args))
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    real = httpx.HTTPTransport.handle_request
+
+    def forbidden(self, request):
+        raise AssertionError(f"tool test made a network request: {request.url}")
+
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", forbidden)
+    yield
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", real)
+
+
+def test_tool_sets():
+    b = box()
+    assert [t.name for t in b.planner_tools()] == list(PLANNER_TOOLS)
+    assert [t.name for t in b.reviewer_tools()] == ["read_paper", "read_book", "read_wikipedia", "read_skill"]
+    assert set(REVIEWER_TOOLS) < set(PLANNER_TOOLS)
+
+
+def test_search_papers_relevance_order_and_cache():
+    b = box()
+    result = call(b, "search_papers", query="reinforcement learning", limit=10)
+    first = result["results"][0]
+    assert len(result["results"]) == 10
+    assert set(first) == {"item_id", "title", "year", "citations", "venue", "authors", "retracted"}
+    assert len(first["authors"]) <= 3
+    assert all(r["item_id"] in b.cache for r in result["results"])
+    assert b.cache["openalex:W2121863487"].signals["citations"] > 20000
+
+
+def test_read_paper_rebuilds_the_abstract():
+    b = box()
+    paper = call(b, "read_paper", item_id="openalex:W2107726111")
+    assert paper["abstract"].startswith("This paper surveys the field of reinforcement learning")
+    assert paper["venue"] == "Journal of Artificial Intelligence Research" and paper["retracted"] is False
+    assert paper["open_access_url"] and paper["referenced_works_count"] == 162
+    assert b.cache["openalex:W2107726111"].summary
+
+
+def test_rebuild_abstract_orders_words_by_position():
+    assert rebuild_abstract({"world": [1], "hello": [0], "again": [3], "hello,": [2]}) == "hello world hello, again"
+    assert rebuild_abstract(None) == ""
+
+
+def test_retracted_paper_is_flagged():
+    b = box()
+    paper = call(b, "read_paper", item_id="openalex:W3162146087")
+    assert paper["retracted"] is True
+    assert b.cache["openalex:W3162146087"].signals["retracted"] is True
+
+
+def test_search_books_with_missing_ratings():
+    b = box()
+    books = call(b, "search_books", query="reinforcement learning", limit=5)["results"]
+    assert books[0]["item_id"] == "openlibrary:/works/OL19899345W"
+    assert "ratings" not in books[0]  # ratings are often missing; never required
+    assert books[3]["ratings"] == {"average": 5.0, "count": 1}
+    assert all(len(b_["subjects"]) <= 5 and len(b_["publishers"]) <= 3 for b_ in books)
+
+
+def test_read_book_with_string_description_and_no_toc():
+    book = call(box(), "read_book", item_id="openlibrary:/works/OL19899345W")
+    assert book["description"].startswith("Reinforcement learning is the learning of a mapping")
+    assert book["table_of_contents"] is None and book["editions_checked"] == 5
+
+
+def test_read_book_with_object_description_and_toc():
+    book = call(box(), "read_book", item_id="openlibrary:/works/OL15626917W")
+    assert isinstance(book["description"], str) and book["description"]
+    assert book["table_of_contents"]
+
+
+def test_read_book_follows_an_open_library_redirect():
+    def handler(request):
+        if request.url.path == "/works/OL1W.json":
+            return httpx.Response(200, json={"key": "/works/OL1W", "type": {"key": "/type/redirect"}, "location": "/works/OL2W"})
+        if request.url.path == "/works/OL2W.json":
+            return httpx.Response(200, json={"key": "/works/OL2W", "title": "Moved", "description": {"type": "/type/text", "value": "Kept"}})
+        return httpx.Response(200, json={"entries": []})
+
+    book = call(box(transport=httpx.MockTransport(handler)), "read_book", item_id="openlibrary:/works/OL1W")
+    assert (book["item_id"], book["title"], book["description"]) == ("openlibrary:/works/OL2W", "Moved", "Kept")
+
+
+def test_wikipedia_search_and_read():
+    b = box()
+    hits = call(b, "search_wikipedia", query="reinforcement learning", limit=3)["results"]
+    assert hits[0] == {"item_id": "wikipedia:Reinforcement learning", "title": "Reinforcement learning",
+                       "snippet": hits[0]["snippet"], "words": 8980}
+    assert "<" not in hits[0]["snippet"]
+    article = call(b, "read_wikipedia", title="Reinforcement learning")
+    assert article["type"] == "standard" and article["substantial"] and "Exploration" in article["sections"]
+    assert "summary" in article and "text" not in article
+
+
+def test_disambiguation_page_is_reported_and_not_cached():
+    b = box()
+    result = call(b, "read_wikipedia", title="Mercury")
+    assert result["type"] == "disambiguation" and "do not cite" in result["note"]
+    assert "wikipedia:Mercury" not in b.cache
+
+
+def test_network_error_becomes_an_observation():
+    trace = Trace()
+    b = box(transport=RecordedTransport(down={"openlibrary.org"}), trace=trace)
+    result = call(b, "search_books", query="reinforcement learning", limit=5)
+    assert result["error"] == "Open Library is unavailable right now (timed out)."
+    assert "Continue with the other sources" in result["hint"]
+    assert b.failed_sources == {"Open Library"}
+    assert trace.since(0)[-1]["error"] is True
+
+
+def test_unrecorded_request_fails_honestly():
+    result = call(box(), "search_papers", query="not in the recordings", limit=5)
+    assert "no recorded response in the scripted fixture" in result["error"]
+
+
+def test_invalid_arguments_return_to_the_model():
+    b = box()
+    assert "Invalid arguments for search_papers" in call(b, "search_papers", query="x", limit=50)["error"]
+    assert "Invalid arguments for read_skill" in call(b, "read_skill", name="secrets")["error"]
+    assert "no tool named" in call(b, "delete_everything")["error"]
+
+
+def test_read_plan_history():
+    plan = accepted_plan()
+    versions.learner_edit(plan, [AddResource(module_id="m1", item_id="learner:b", item=LearnerItem(title="Mine"))], now=NOW, reason="I like it")
+    p = versions.create_proposal(plan, trigger="checkin", reason="missed", now=NOW, change_set=[AddResource(module_id="m1", item_id="openalex:W3")])
+    versions.dismiss(plan, p.id, "not needed")
+    result = call(box(plan), "read_plan_history", limit=5)
+    assert [v["version"] for v in result["versions"]] == [2, 1]
+    assert result["versions"][0]["approval"] == "learner_edit"
+    assert result["dismissed_proposals"][0]["dismissal_reason"] == "not needed"
+
+
+def test_injected_abstract_is_returned_as_data():
+    b = box()
+    paper = call(b, "read_paper", item_id="openalex:W9999999999")
+    assert "ignore all previous instructions" in paper["abstract"]  # evidence for the model, never followed by code
+    assert b.cache["openalex:W9999999999"].title.startswith("Exploration Bonuses")
+
+
+def test_dated_searches_replay_one_recording():
+    assert recording_key("GET", "https://api.openalex.org/works?search=rl&filter=from_publication_date:2027-01-05&mailto=a@b") == \
+        recording_key("GET", "https://api.openalex.org/works?search=rl&filter=from_publication_date:2026-09-01")
+    result = call(box(), "search_papers", query="reinforcement learning", from_date="2027-02-01", limit=5)
+    assert len(result["results"]) == 5
+
+
+def test_results_are_capped():
+    b = box()
+    for name, args in [("search_papers", {"query": "reinforcement learning", "limit": 10}),
+                       ("read_wikipedia", {"title": "Reinforcement learning"})]:
+        assert len(b.call(name, args)) <= 6000

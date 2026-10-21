@@ -1,0 +1,253 @@
+{
+ "label": "Recorded from the live public API (no model calls); replayed in the scripted fixture.",
+ "recorded_on": "2026-10-21",
+ "recordings": [
+  {
+   "key": "GET en.wikipedia.org/api/rest_v1/page/summary/Mercury?",
+   "url": "https://en.wikipedia.org/api/rest_v1/page/summary/Mercury",
+   "status": 200,
+   "body": {
+    "type": "disambiguation",
+    "title": "Mercury",
+    "displaytitle": "<span lang=\"en\" dir=\"ltr\"><span class=\"mw-page-title-main\">Mercury</span></span>",
+    "namespace": {
+     "id": 0,
+     "text": ""
+    },
+    "wikibase_item": "Q48397",
+    "titles": {
+     "canonical": "Mercury",
+     "normalized": "Mercury",
+     "display": "<span lang=\"en\" dir=\"ltr\"><span class=\"mw-page-title-main\">Mercury</span></span>"
+    },
+    "pageid": 19007,
+    "lang": "en",
+    "dir": "ltr",
+    "revision": "1380113383",
+    "tid": "f6125224-c74d-11f1-883c-bd75e27cf552",
+    "timestamp": "2026-10-13T21:35:08Z",
+    "description": "Topics referred to by the same term",
+    "description_source": "local",
+    "content_urls": {
+     "desktop": {
+      "page": "https://en.wikipedia.org/wiki/Mercury",
+      "revisions": "https://en.wikipedia.org/wiki/Mercury?action=history",
+      "edit": "https://en.wikipedia.org/wiki/Mercury?action=edit",
+      "talk": "https://en.wikipedia.org/wiki/Talk:Mercury"
+     },
+     "mobile": {
+      "page": "https://en.wikipedia.org/wiki/Mercury",
+      "revisions": "https://en.wikipedia.org/wiki/Special:History/Mercury",
+      "edit": "https://en.wikipedia.org/wiki/Mercury?action=edit",
+      "talk": "https://en.wikipedia.org/wiki/Talk:Mercury"
+     }
+    },
+    "extract": "Mercury most commonly refers to:Mercury (planet), the closest planet to the Sun\nMercury (element), a chemical element\nMercury (mythology), a Roman deity",
+    "extract_html": "<p><b>Mercury</b> most commonly refers to:</p><ul><li>Mercury (planet), the closest planet to the Sun</li>\n<li>Mercury (element), a chemical element</li>\n<li>Mercury (mythology), a Roman deity</li></ul>"
+   }
+  },
+  {
+   "key": "GET openlibrary.org/works/OL15626917W.json?",
+   "url": "https://openlibrary.org/works/OL15626917W.json",
+   "status": 200,
+   "body": {
+    "created": {
+     "type": "/type/datetime",
+     "value": "2011-01-06T22:26:11.401548"
+    },
+    "subjects": [
+     "Environmental aspects",
+     "Climatic changes",
+     "Environmental engineering",
+     "Global warming",
+     "Engineering geology"
+    ],
+    "latest_revision": 4,
+    "description": {
+     "type": "/type/text",
+     "value": "Climate discussions often focus on potential impacts over a long period of time—several decades, a century even. But change could also happen much more suddenly. What if we had a real climate emergency—how could we cool the planet in a hurry? This question has led a group of scientists to pursue extreme solutions: huge contraptions that would suck CO2 from the air, machines that brighten clouds and deflect sunlight away from the earth, even artificial volcanoes that spray heat-reflecting particles into the atmosphere. This is the radical and controversial world of geoengineering. How to Cool the Planet, Jeff Goodell explores the scientific, political, and moral aspects of geoengineering. How are we going to change the temperature of whole regions if we can’t even predict next week’s weather? What about wars waged with climate control as the primary weapon? There are certainly risks, but Goodell persuades us that geoengineering may be our last best hope, a Plan B for the environment. And if it is, we need to know enough to get it right."
+    },
+    "key": "/works/OL15626917W",
+    "title": "How to cool the planet",
+    "authors": [
+     {
+      "type": {
+       "key": "/type/author_role"
+      },
+      "author": {
+       "key": "/authors/OL33421A"
+      }
+     }
+    ],
+    "type": {
+     "key": "/type/work"
+    },
+    "last_modified": {
+     "type": "/type/datetime",
+     "value": "2020-02-14T07:14:50.671748"
+    },
+    "revision": 4
+   }
+  },
+  {
+   "key": "GET openlibrary.org/works/OL15626917W/editions.json?limit=5",
+   "url": "https://openlibrary.org/works/OL15626917W/editions.json?limit=5",
+   "status": 200,
+   "body": {
+    "links": {
+     "self": "/works/OL15626917W/editions.json?limit=5",
+     "work": "/works/OL15626917W"
+    },
+    "size": 1,
+    "entries": [
+     {
+      "publishers": [
+       "Houghton Mifflin Harcourt"
+      ],
+      "number_of_pages": 262,
+      "table_of_contents": [
+       {
+        "level": 0,
+        "type": {
+         "key": "/type/toc_item"
+        },
+        "title": "The prophet"
+       },
+       {
+        "level": 0,
+        "type": {
+         "key": "/type/toc_item"
+        },
+        "title": "A planetary cooler"
+       },
+       {
+        "level": 0,
+        "type": {
+         "key": "/type/toc_item"
+        },
+        "title": "God's machine"
+       },
+       {
+        "level": 0,
+        "type": {
+         "key": "/type/toc_item"
+        },
+        "title": "Big science"
+       },
+       {
+        "level": 0,
+        "type": {
+         "key": "/type/toc_item"
+        },
+        "title": "The blue marble"
+       },
+       {
+        "level": 0,
+        "type": {
+         "key": "/type/toc_item"
+        },
+        "title": "Doping the stratosphere"
+       },
+       {
+        "level": 0,
+        "type": {
+         "key": "/type/toc_item"
+        },
+        "title": "A little cash on the side"
+       },
+       {
+        "level": 0,
+        "type": {
+         "key": "/type/toc_item"
+        },
+        "title": "The romance of clouds"
+       },
+       {
+        "level": 0,
+        "type": {
+         "key": "/type/toc_item"
+        },
+        "title": "A global thermostat"
+       },
+       {
+        "level": 0,
+        "type": {
+         "key": "/type/toc_item"
+        },
+        "title": "Human nature."
+       }
+      ],
+      "covers": [
+       8598277
+      ],
+      "lc_classifications": [
+       "QC981.8.C5 G666 2010"
+      ],
+      "latest_revision": 8,
+      "key": "/books/OL24574991M",
+      "authors": [
+       {
+        "key": "/authors/OL33421A"
+       }
+      ],
+      "ocaid": "howtocoolplanetg00good",
+      "publish_places": [
+       "Boston"
+      ],
+      "isbn_13": [
+       "9780618990610"
+      ],
+      "pagination": "262 p. ;",
+      "classifications": {},
+      "source_records": [
+       "marc:marc_loc_updates/v38.i15.records.utf8:11069392:819",
+       "ia:howtocoolplanetg00good"
+      ],
+      "subtitle": "geoengineering and the audacious quest to fix earth's climate",
+      "title": "How to cool the planet",
+      "lccn": [
+       "2009046565"
+      ],
+      "notes": "Includes bibliographical references (p. [246]-248) and index.",
+      "identifiers": {
+       "goodreads": [
+        "7687504"
+       ]
+      },
+      "created": {
+       "type": "/type/datetime",
+       "value": "2011-01-06T22:26:11.729806"
+      },
+      "languages": [
+       {
+        "key": "/languages/eng"
+       }
+      ],
+      "dewey_decimal_class": [
+       "551.6"
+      ],
+      "last_modified": {
+       "type": "/type/datetime",
+       "value": "2019-06-18T08:23:20.895061"
+      },
+      "publish_date": "2010",
+      "publish_country": "mau",
+      "by_statement": "Jeff Goodell",
+      "oclc_numbers": [
+       "441153117"
+      ],
+      "works": [
+       {
+        "key": "/works/OL15626917W"
+       }
+      ],
+      "type": {
+       "key": "/type/edition"
+      },
+      "revision": 8
+     }
+    ]
+   }
+  }
+ ]
+}

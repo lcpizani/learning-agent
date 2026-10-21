@@ -47,7 +47,7 @@ class Settings:
 
     @property
     def user_agent(self) -> str:
-        contact = self.openalex_mailto or "no-contact-configured"
+        contact = self.openalex_mailto or "https://github.com/lcpizani/learning-agent"
         return f"LearningAgent/0.1 (+{contact})"
 
 

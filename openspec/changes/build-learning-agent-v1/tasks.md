@@ -63,13 +63,13 @@
 
 ## 6. Plan build graph
 
-- [ ] 6.1 `graphs/plan_build.py`: research (≤12 tool calls), draft, validate with one fix request, review, planner_revise, finalize to a pending proposal
-- [ ] 6.2 Reviewer isolation: separate message lists; the reviewer gets profile, draft and cited metadata only
-- [ ] 6.3 Rejection path: ask why, rebuild with the reason
-- [ ] 6.4 Degraded paths: one source down, niche topic broadened once
-- [ ] 6.5 Graph tests: 0, 1 and 2 review rounds; uncached citation rejected; retracted paper flagged; reviewer never sees planner messages; injected abstract ignored; trace shows each round
-- [ ] 6.6 Check: a scripted run produces a validated plan proposal after up to 2 review rounds and the trace shows each round
-- [ ] 6.7 Commit milestone 6
+- [x] 6.1 `graphs/plan_build.py`: research (≤12 tool calls), draft, validate with one fix request, review, planner_revise, finalize to a pending proposal
+- [x] 6.2 Reviewer isolation: separate message lists; the reviewer gets profile, draft and cited metadata only
+- [x] 6.3 Rejection path: ask why, rebuild with the reason
+- [x] 6.4 Degraded paths: one source down, niche topic broadened once
+- [x] 6.5 Graph tests: 0, 1 and 2 review rounds; uncached citation rejected; retracted paper flagged; reviewer never sees planner messages; injected abstract ignored; trace shows each round
+- [x] 6.6 Check: a scripted run produces a validated plan proposal after up to 2 review rounds and the trace shows each round
+- [x] 6.7 Commit milestone 6
 
 ## 7. Dashboard
 

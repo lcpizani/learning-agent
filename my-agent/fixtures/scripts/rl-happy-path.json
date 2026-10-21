@@ -75,6 +75,227 @@
      }
     }
    }
+  ],
+  "plan.research": [
+   {
+    "content": "Let me skim the main sources first.",
+    "tool_calls": [
+     {
+      "name": "search_papers",
+      "args": {
+       "query": "reinforcement learning",
+       "limit": 10
+      }
+     },
+     {
+      "name": "search_books",
+      "args": {
+       "query": "reinforcement learning",
+       "limit": 5
+      }
+     },
+     {
+      "name": "search_wikipedia",
+      "args": {
+       "query": "reinforcement learning",
+       "limit": 3
+      }
+     }
+    ]
+   },
+   {
+    "content": "These look right; reading the strongest candidates.",
+    "tool_calls": [
+     {
+      "name": "read_paper",
+      "args": {
+       "item_id": "openalex:W2121863487"
+      }
+     },
+     {
+      "name": "read_paper",
+      "args": {
+       "item_id": "openalex:W2107726111"
+      }
+     },
+     {
+      "name": "read_book",
+      "args": {
+       "item_id": "openlibrary:/works/OL19899345W"
+      }
+     },
+     {
+      "name": "read_wikipedia",
+      "args": {
+       "title": "Reinforcement learning"
+      }
+     },
+     {
+      "name": "read_wikipedia",
+      "args": {
+       "title": "Markov decision process"
+      }
+     },
+     {
+      "name": "read_wikipedia",
+      "args": {
+       "title": "Q-learning"
+      }
+     }
+    ]
+   },
+   {
+    "content": "Now the two method families.",
+    "tool_calls": [
+     {
+      "name": "search_papers",
+      "args": {
+       "query": "policy gradient methods",
+       "limit": 5
+      }
+     },
+     {
+      "name": "search_papers",
+      "args": {
+       "query": "deep q-network",
+       "limit": 5
+      }
+     }
+    ]
+   },
+   {
+    "content": "I have enough for four modules: foundations, value methods, policy gradients and critical reading."
+   }
+  ],
+  "plan.draft": [
+   {
+    "structured": {
+     "modules": [
+      {
+       "id": "m1",
+       "title": "Foundations: agents, rewards and MDPs",
+       "goal": "Explain the agent-environment loop, returns, value functions and Markov decision processes.",
+       "prerequisites": [],
+       "resources": [
+        {
+         "item_id": "wikipedia:Reinforcement learning",
+         "role": "core",
+         "note": "Start with the Principles section."
+        },
+        {
+         "item_id": "wikipedia:Markov decision process",
+         "role": "core",
+         "note": "Definitions and the Bellman equation."
+        },
+        {
+         "item_id": "openalex:W2121863487",
+         "role": "core",
+         "note": "Sutton and Barto, chapters 1 and 3."
+        },
+        {
+         "item_id": "openlibrary:/works/OL19899345W",
+         "role": "optional",
+         "note": "Early collection edited by Sutton, for context."
+        }
+       ],
+       "session_count": 5,
+       "session_minutes": 60,
+       "rationale": "Everything later builds on MDPs and value functions."
+      },
+      {
+       "id": "m2",
+       "title": "Value-based methods: Q-learning to DQN",
+       "goal": "Derive Q-learning and explain how deep Q-networks scale it.",
+       "prerequisites": [
+        "m1"
+       ],
+       "resources": [
+        {
+         "item_id": "wikipedia:Q-learning",
+         "role": "core",
+         "note": "The update rule and convergence."
+        },
+        {
+         "item_id": "openalex:W3038667240",
+         "role": "core",
+         "note": "Deep Q-networks chapter."
+        },
+        {
+         "item_id": "openalex:W2107726111",
+         "role": "optional",
+         "note": "Kaelbling et al. survey, section on Q-learning."
+        }
+       ],
+       "session_count": 5,
+       "session_minutes": 60,
+       "rationale": "Value methods are the first family most papers compare against."
+      },
+      {
+       "id": "m3",
+       "title": "Policy gradient methods",
+       "goal": "Explain the policy gradient theorem and why it allows function approximation.",
+       "prerequisites": [
+        "m2"
+       ],
+       "resources": [
+        {
+         "item_id": "openalex:W2155027007",
+         "role": "core",
+         "note": "Sutton et al. 1999, the landmark paper."
+        },
+        {
+         "item_id": "openalex:W2119007372",
+         "role": "optional",
+         "note": "Scholarpedia overview to read first."
+        }
+       ],
+       "session_count": 4,
+       "session_minutes": 60,
+       "rationale": "Landmark paper for the second major family of methods."
+      },
+      {
+       "id": "m4",
+       "title": "Reading RL research critically",
+       "goal": "Critique the claims and weaknesses of survey and research abstracts.",
+       "prerequisites": [
+        "m3"
+       ],
+       "resources": [
+        {
+         "item_id": "openalex:W2107726111",
+         "role": "core",
+         "note": "A classic survey to practise critique on."
+        },
+        {
+         "item_id": "openalex:W3100366369",
+         "role": "core",
+         "note": "Modern deep RL introduction."
+        }
+       ],
+       "session_count": 3,
+       "session_minutes": 60,
+       "rationale": "Directly practises the research focus's mastery situation."
+      }
+     ],
+     "notes": ""
+    }
+   }
+  ],
+  "plan.review.read": [
+   {
+    "content": "The cited items' metadata is enough; no extra reads needed."
+   }
+  ],
+  "plan.review": [
+   {
+    "structured": {
+     "verdict": "pass",
+     "issues": []
+    }
+   }
   ]
- }
+ },
+ "repeat_last": [
+  "plan.review.read"
+ ]
 }

@@ -132,6 +132,7 @@ class ScriptedChatModel(BaseChatModel):
     script: Script = Field(exclude=True)
     today: Any = Field(default=None, exclude=True)  # a callable returning the simulated date
     _calls: int = PrivateAttr(default=0)
+    _received: list = PrivateAttr(default_factory=list)
 
     @property
     def _llm_type(self) -> str:
@@ -140,6 +141,11 @@ class ScriptedChatModel(BaseChatModel):
     @property
     def calls(self) -> int:
         return self._calls
+
+    @property
+    def received(self) -> list[tuple[str, list[BaseMessage]]]:
+        """(purpose, messages) for every request, so tests can see exactly what each call was given."""
+        return self._received
 
     def bind_tools(self, tools: Sequence[Any], *, tool_choice: Any = None, **kwargs: Any):
         formatted = [convert_to_openai_tool(tool) for tool in tools]
@@ -155,6 +161,7 @@ class ScriptedChatModel(BaseChatModel):
         name = _purpose.get()
         if not name:
             raise ScriptError("A scripted model request was made without a purpose.")
+        self._received.append((name, list(messages)))
         reply = self.script.next(name)
         if self.today is not None:
             reply = fill_dates(reply, self.today())

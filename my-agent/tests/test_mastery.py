@@ -50,7 +50,7 @@ def test_failed_check_leads_to_a_revisit_proposal(env):
     assert proposal["trigger"] == "mastery"
     assert [op["op"] for op in proposal["change_set"]][-1] == "extend_module"
     assert proposal["change_set"][-1]["module_id"] == "m1"
-    assert any(e["kind"] == "review_round" and "m1" in e.get("change", "") for e in service.trace.since(0))
+    assert any(e["kind"] == "review_round" and "Foundations" in e.get("change", "") for e in service.trace.since(0))
     accepted_version = client.post(f"/api/proposals/{proposal['id']}/accept").json()["version"]
     m1 = state(client)["plan"]["content"]["modules"][0]
     assert accepted_version >= 2 and len(m1["sessions"]) == 7

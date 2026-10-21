@@ -519,3 +519,18 @@ def test_draft_module_known_needs_no_sessions():
     d.modules.insert(0, DraftModule(id="m0", title="Basics", goal="g", known=True, session_count=0, session_minutes=60))
     d.modules[1].prerequisites = ["m0"]
     assert validate_draft(d, profile(), cache()) == []
+
+
+def test_summaries_read_plainly():
+    from app.domain.changes import describe
+    from app.domain.lifecycle import catch_up_ops
+
+    plan = accepted_plan()
+    c = plan.versions[-1].content
+    ops = catch_up_ops(c, plan.profile, date(2026, 11, 20))
+    text = describe(ops, {}, c)
+    assert text.startswith("Reschedule 12 sessions to Nov 20 – Dec 16")
+    assert text.endswith("extend the plan by 2 weeks") and "m2-s1" not in text
+    assert describe([MoveSession(session_id="m1-s2", new_date=date(2026, 10, 29))], {}, c) == \
+        "Move the Foundations session from Wed Oct 28 to Thu Oct 29"
+    assert describe([ExtendPlan(weeks=1)]) == "Extend the plan by 1 week"

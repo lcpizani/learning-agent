@@ -313,35 +313,67 @@ def learner_items(ops: list[Operation], now: datetime) -> list[SourceItem]:
     return items
 
 
-def describe(ops: list[Operation], titles: dict[str, str] | None = None) -> str:
-    """A short human summary of a change set, naming items by title when titles are given."""
-    titles = titles or {}
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
 
-    def name(item_id: str) -> str:
+
+def _join(names: list[str]) -> str:
+    names = list(dict.fromkeys(names))
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def describe(ops: list[Operation], titles: dict[str, str] | None = None, content: PlanContent | None = None) -> str:
+    """A short, plain summary of a change set: module titles instead of ids, moves grouped into one phrase.
+
+    titles maps item ids to titles; content (the plan before the change) names modules and sessions.
+    """
+    titles = titles or {}
+    modules = {m.id: m for m in content.modules} if content else {}
+    sessions = {s.id: (m, s) for m in content.modules for s in m.sessions} if content else {}
+
+    def item(item_id: str) -> str:
         return titles.get(item_id, item_id)
 
-    parts = []
+    def module(module_id: str) -> str:
+        return modules[module_id].title if module_id in modules else module_id
+
+    moves = [op for op in ops if op.op == "move_session"]
+    parts: list[str] = []
+    if len(moves) == 1:
+        op = moves[0]
+        if op.session_id in sessions:
+            m, s = sessions[op.session_id]
+            parts.append(f"move the {m.title.split(':')[0]} session from {s.date:%a %b %-d} to {op.new_date:%a %b %-d}")
+        else:
+            parts.append(f"move a session to {op.new_date:%a %b %-d}")
+    elif moves:
+        dates = sorted(op.new_date for op in moves)
+        names = [sessions[op.session_id][0].title.split(":")[0] for op in moves if op.session_id in sessions]
+        span = f"{dates[0]:%b %-d}" if dates[0] == dates[-1] else f"{dates[0]:%b %-d} – {dates[-1]:%b %-d}"
+        named = list(dict.fromkeys(names))
+        which = f" of {_join(named)}" if 0 < len(named) <= 2 else ""
+        parts.append(f"reschedule {_plural(len(moves), 'session')}{which} to {span}")
     for op in ops:
         match op.op:
-            case "move_session":
-                parts.append(f"move {op.session_id} to {op.new_date:%a %b %d}")
             case "add_resource":
-                parts.append(f"add {op.item.title if op.item else name(op.item_id)} to {op.module_id}")
+                parts.append(f"add {op.item.title if op.item else item(op.item_id)} to {module(op.module_id)}")
             case "remove_resource":
-                parts.append(f"remove {name(op.item_id)} from {op.module_id}")
+                parts.append(f"remove {item(op.item_id)} from {module(op.module_id)}")
             case "swap_resource":
-                parts.append(f"swap {name(op.old_item_id)} for {name(op.new_item_id)} in {op.module_id}")
+                parts.append(f"replace {item(op.old_item_id)} with {item(op.new_item_id)} in {module(op.module_id)}")
             case "mark_known":
-                parts.append(f"mark {op.module_id} as known")
+                parts.append(f"mark {module(op.module_id)} as already known")
             case "extend_module":
-                parts.append(f"add {op.sessions} session(s) to {op.module_id}")
+                parts.append(f"add {_plural(op.sessions, 'session')} to {module(op.module_id)}")
             case "add_module":
-                parts.append(f"add module {op.module.title}")
+                parts.append(f"add the module {op.module.title}")
             case "remove_module":
-                parts.append(f"remove module {op.module_id}")
+                parts.append(f"remove the module {module(op.module_id)}")
             case "extend_plan":
-                parts.append(f"extend the plan by {op.weeks} week(s)")
+                parts.append(f"extend the plan by {_plural(op.weeks, 'week')}")
             case "restore_version":
                 parts.append(f"restore version {op.version}")
-    text = "; ".join(parts)
+    text = "; ".join(parts) if len(parts) > 2 else " and ".join(parts)
     return text[:1].upper() + text[1:]

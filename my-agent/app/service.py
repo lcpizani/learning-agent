@@ -463,7 +463,7 @@ class LearningService:
             # Two misses in a row: ask why before proposing; a change set in this turn is set aside.
             if result.change_set:
                 self.trace.record("change_held", project_id=project.id, reason="two misses in a row: ask why first",
-                                  change=describe(result.change_set))
+                                  change=describe(result.change_set, self.titles(project), versions.current_content(plan)))
             ctx["asked_why"] = "yes"
             self.say(project, "planner", result.reply, "checkin")
             return
@@ -477,7 +477,7 @@ class LearningService:
                                         reason=result.reason or f"Check-in for {session.id}: {result.outcome}")
             checkin.proposal_id = outcome.get("proposal_id")
             if outcome["outcome"] == "auto_applied":
-                self.say(project, "system", "Applied by your approval rules: " + describe(result.change_set) + ".", "notice")
+                self.say(project, "system", "Applied by your approval rules: " + plan.versions[-1].summary + ".", "notice")
             elif outcome["outcome"] == "proposal":
                 self.say(project, "system", "I've put that change in Proposals for you to accept, edit or dismiss.", "notice")
         self.new_session(project, "chat")
@@ -654,7 +654,7 @@ class LearningService:
     def _update_patterns(self, project: Project) -> None:
         learner = self.load_learner()
         plan = project.plans.get(project.active_plan_id) if project.active_plan_id else None
-        dismissed = [{"change": describe(p.change_set), "reason": p.dismissal_reason}
+        dismissed = [{"change": describe(p.change_set, self.titles(project)), "reason": p.dismissal_reason}
                      for p in (plan.proposals if plan else []) if p.status == "dismissed"][-5:]
         checkins = [{"session": c.session_id, "outcome": c.outcome, "answer": c.answer}
                     for c in (plan.checkins if plan else []) if c.outcome][-5:]
@@ -925,6 +925,7 @@ class LearningService:
                      reviewed: bool = False) -> dict[str, Any]:
         now = self.now()
         titles = self.titles(project)
+        before = versions.current_content(plan)
         current = versions.current_content(plan)
         try:
             after = apply(current, ops, versions.context(plan, "planner", self.today()))
@@ -939,14 +940,14 @@ class LearningService:
             reviewed = self.review_change(project, plan, ops, reason)
         decision = rules.decide(ops, self.load_learner().approval_rules, current)
         self.trace.record("rule_decision", project_id=project.id, trigger=trigger, auto=decision.auto,
-                          rule=decision.rule, unmatched=decision.unmatched, change=describe(ops))
+                          rule=decision.rule, unmatched=decision.unmatched, change=describe(ops, titles, before))
         if decision.auto:
             proposal, version = versions.auto_apply(plan, ops, rule=decision.rule, trigger=trigger, reason=reason,
                                                     now=now, reviewed=reviewed, today=self.today(), titles=titles)
             notifications.notify(project, "auto_applied", f"{version.summary} (applied by your “{decision.rule}” rule).", now)
             return {"outcome": "auto_applied", "proposal_id": proposal.id, "version": version.number}
         proposal = versions.create_proposal(plan, trigger=trigger, reason=reason, now=now, change_set=ops, reviewed=reviewed)
-        notifications.notify(project, "proposal", f"New proposal: {describe(ops, titles)}.", now)
+        notifications.notify(project, "proposal", f"New proposal: {describe(ops, titles, before)}.", now)
         return {"outcome": "proposal", "proposal_id": proposal.id}
 
     def review_change(self, project: Project, plan: Plan, ops: list[Operation], reason: str) -> bool:
@@ -966,7 +967,8 @@ class LearningService:
                                  skills=["reviewer-plan", "scope", f"focus-{plan.profile.focus}"], context="",
                                  messages=[HumanMessage(content=brief)], schema=ReviewResult)
         self.trace.record("review_round", project_id=project.id, round=1, verdict=result.verdict,
-                          issues=[i.model_dump() for i in result.issues], change=describe(ops))
+                          issues=[i.model_dump() for i in result.issues],
+                          change=describe(ops, self.titles(project), versions.current_content(plan)))
         return True
 
     # Proposals, edits, history
@@ -1164,7 +1166,8 @@ class LearningService:
         }
         for proposal in versions.pending(plan):
             entry = proposal.model_dump(mode="json")
-            entry["summary"] = "A new plan" if proposal.draft is not None else describe(proposal.change_set, self.titles(project))
+            entry["summary"] = ("A new plan" if proposal.draft is not None
+                                else describe(proposal.change_set, self.titles(project), current.content if current else None))
             entry["before"] = current.content.model_dump(mode="json") if current else None
             try:
                 entry["after"] = (proposal.draft if proposal.draft is not None else

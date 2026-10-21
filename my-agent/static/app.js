@@ -7,6 +7,15 @@ const VIEWS = ["home", "chat", "plan", "proposals", "history", "journal", "away"
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 const DAY_LABEL = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 const FLOW_LABEL = { intake: "Intake interview", chat: "Chat", checkin: "Check-in", mastery: "Mastery check", ending: "Plan wrap-up", rebuild: "Rebuilding" };
+const TRIGGER_LABEL = { intake: "New plan", checkin: "After a check-in", catch_up: "Catch-up", mastery: "Revisit",
+  radar: "New material", extension: "Extension", learner: "Your request", revert: "Undo" };
+const TRIGGER_INTRO = {
+  catch_up: "Your dates went stale while you were away. This moves your remaining sessions forward from today, in the same order.",
+  mastery: "The mastery check showed this module needs another pass.",
+  radar: "I found new material that fits your plan.",
+  checkin: "Based on your last check-in.",
+  extension: "You asked for more time on this plan.",
+};
 const DISMISS_REASONS = ["already done", "not needed", "prefer the current plan"];
 
 const app = {
@@ -432,7 +441,7 @@ function moduleSummary(content, id) {
   return {
     title: m.title,
     known: m.known,
-    sessions: m.sessions.filter((s) => s.status !== "skipped").map((s) => `${s.id}: ${fmtDate(s.date)}`),
+    sessions: m.sessions.filter((s) => s.status !== "skipped").map((s, i) => `Session ${i + 1}: ${fmtDate(s.date)}`),
     resources: m.resources.map((r) => itemOf(r.item_id).title + (r.role === "optional" ? " (optional)" : "")),
   };
 }
@@ -486,9 +495,10 @@ function renderProposals(el) {
 }
 
 function proposalCard(p, x) {
+  const intro = TRIGGER_INTRO[x.trigger] || x.reason;
   const card = h("div", { class: "card stack" },
-    h("div", { class: "row spread" }, h("h2", {}, x.summary), h("span", { class: "chip" }, x.trigger.replace("_", " "))),
-    x.reason ? h("p", { class: "muted" }, x.reason) : null,
+    h("div", { class: "row spread" }, h("h2", {}, x.summary), h("span", { class: "chip" }, TRIGGER_LABEL[x.trigger] || x.trigger)),
+    intro ? h("p", { class: "muted" }, intro) : null,
     x.error ? h("p", { class: "status error" }, x.error) : null);
   if (x.draft) {
     const why = h("textarea", { placeholder: "What should be different?", rows: 2, "aria-label": "What should be different" });
@@ -503,55 +513,81 @@ function proposalCard(p, x) {
           } }, "Rebuild with this"))));
     return card;
   }
-  card.append(h("ul", { class: "ops" }, x.change_set.map((op) => h("li", {}, opText(op)))), diffView(x.before, x.after));
+  const onlyDates = x.change_set.every((op) => ["move_session", "extend_plan"].includes(op.op));
+  const details = [h("ul", { class: "ops" }, x.change_set.map((op) => h("li", {}, opText(op, x.before)))),
+    onlyDates ? null : diffView(x.before, x.after)];
+  if (x.change_set.length > 3) {
+    card.append(h("details", {}, h("summary", {}, `See all ${x.change_set.length} changes`), h("div", { class: "stack", style: "margin-top:8px" }, details)));
+  } else {
+    card.append(...details);
+  }
   const reason = h("select", { "aria-label": "Reason" }, DISMISS_REASONS.map((r) => h("option", { value: r }, r)), h("option", { value: "" }, "other…"));
   const other = h("input", { placeholder: "Your reason", "aria-label": "Your reason" });
+  const edit = editForm(x);
+  const dismiss = h("div", { class: "row panel", hidden: true }, h("span", { class: "small muted" }, "Why?"), reason, other,
+    h("button", { class: "button quiet small", onclick: () => {
+      const why = reason.value || other.value.trim();
+      if (!why) return other.focus();
+      return act("Dismissing", () => api("POST", `/api/proposals/${x.id}/dismiss`, { reason: why }));
+    } }, "Dismiss proposal"));
+  const toggle = (panel, other_) => () => { panel.hidden = !panel.hidden; other_.hidden = true; };
   card.append(
     h("div", { class: "row" },
       h("button", { class: "button", onclick: () => act("Applying the change", () => api("POST", `/api/proposals/${x.id}/accept`)) }, "Accept"),
-      editForm(x)),
-    h("details", {}, h("summary", {}, "Dismiss"),
-      h("div", { class: "row", style: "margin-top:8px" }, reason, other,
-        h("button", { class: "button quiet", onclick: () => {
-          const why = reason.value || other.value.trim();
-          if (!why) return other.focus();
-          return act("Dismissing", () => api("POST", `/api/proposals/${x.id}/dismiss`, { reason: why }));
-        } }, "Dismiss"))));
+      h("button", { class: "button quiet", onclick: toggle(edit, dismiss) }, "Edit…"),
+      h("button", { class: "button quiet", onclick: toggle(dismiss, edit) }, "Dismiss…")),
+    edit, dismiss);
   return card;
 }
 
-function opText(op) {
+function moduleTitle(content, id) {
+  const m = content && content.modules.find((x) => x.id === id);
+  return m ? m.title.split(":")[0] : id;
+}
+
+function sessionLabel(content, sessionId) {
+  for (const m of (content ? content.modules : [])) {
+    const i = m.sessions.findIndex((s) => s.id === sessionId);
+    if (i >= 0) return { text: `${m.title.split(":")[0]}, session ${i + 1}`, date: m.sessions[i].date };
+  }
+  return { text: "A session", date: null };
+}
+
+function opText(op, content) {
   const title = (id) => itemOf(id).title;
+  const mod = (id) => moduleTitle(content || (plan() && plan().content), id);
   switch (op.op) {
-    case "move_session": return `Move ${op.session_id} to ${fmtDate(op.new_date)}`;
-    case "add_resource": return `Add ${op.item ? op.item.title : title(op.item_id)} to ${op.module_id}${op.role === "optional" ? " (optional)" : ""}`;
-    case "remove_resource": return `Remove ${title(op.item_id)} from ${op.module_id}`;
-    case "swap_resource": return `Swap ${title(op.old_item_id)} for ${title(op.new_item_id)} in ${op.module_id}`;
-    case "mark_known": return `Mark ${op.module_id} as known`;
-    case "extend_module": return `Add ${op.sessions} session(s) to ${op.module_id}`;
-    case "add_module": return `Add module “${op.module.title}”`;
-    case "remove_module": return `Remove module ${op.module_id}`;
-    case "extend_plan": return `Extend the plan by ${op.weeks} week(s)`;
+    case "move_session": {
+      const s = sessionLabel(content || (plan() && plan().content), op.session_id);
+      return s.date ? `${s.text}: ${fmtDate(s.date)} → ${fmtDate(op.new_date)}` : `${s.text} → ${fmtDate(op.new_date)}`;
+    }
+    case "add_resource": return `Add ${op.item ? op.item.title : title(op.item_id)} to ${mod(op.module_id)}${op.role === "optional" ? " (optional)" : ""}`;
+    case "remove_resource": return `Remove ${title(op.item_id)} from ${mod(op.module_id)}`;
+    case "swap_resource": return `Replace ${title(op.old_item_id)} with ${title(op.new_item_id)} in ${mod(op.module_id)}`;
+    case "mark_known": return `Mark ${mod(op.module_id)} as already known`;
+    case "extend_module": return `Add ${op.sessions} session${op.sessions > 1 ? "s" : ""} to ${mod(op.module_id)}`;
+    case "add_module": return `Add the module “${op.module.title}”`;
+    case "remove_module": return `Remove the module ${mod(op.module_id)}`;
+    case "extend_plan": return `Extend the plan by ${op.weeks} week${op.weeks > 1 ? "s" : ""}`;
     case "restore_version": return `Restore version ${op.version}`;
     default: return op.op;
   }
 }
 
 function editForm(x) {
-  const wrap = h("details", {});
   const rows = x.change_set.map((op) => {
     const keep = h("input", { type: "checkbox", checked: true });
-    const date = op.op === "move_session" ? h("input", { type: "date", value: op.new_date }) : null;
-    return { op, keep, date, el: h("label", {}, keep, opText(op), date) };
+    const date = op.op === "move_session" ? h("input", { type: "date", value: op.new_date, "aria-label": "New date" }) : null;
+    return { op, keep, date, el: h("label", {}, keep, opText(op, x.before), date) };
   });
   const save = () => {
     const ops = rows.filter((r) => r.keep.checked).map((r) => (r.date ? { ...r.op, new_date: r.date.value } : r.op));
     if (!ops.length) return setStatus("Keep at least one change, or dismiss the proposal instead.", "error");
     return act("Applying your edited change", () => api("POST", `/api/proposals/${x.id}/edit`, { ops }));
   };
-  wrap.append(h("summary", { class: "button quiet small" }, "Edit"),
-    h("div", { class: "stack", style: "margin-top:8px" }, rows.map((r) => r.el), h("button", { class: "button small", onclick: save }, "Accept with my edits")));
-  return wrap;
+  return h("div", { class: "stack panel", hidden: true },
+    h("p", { class: "small muted" }, "Untick what you don't want, or change a date, then accept."),
+    rows.map((r) => r.el), h("button", { class: "button small", onclick: save }, "Accept with my edits"));
 }
 
 // History
@@ -572,7 +608,7 @@ async function loadHistory() {
     v.reason ? h("p", {}, v.reason) : null));
   const dismissed = data.dismissed.length ? h("div", { class: "card stack" }, h("h2", {}, "Dismissed proposals"),
     data.dismissed.map((d) => h("p", {}, h("strong", {}, d.change_set.length ? d.change_set.map(opText).join("; ") : "A plan"), ` — ${d.dismissal_reason}`))) : null;
-  el.replaceChildren(h("h2", {}, "Plan history"), h("p", { class: "muted" }, "Every version is kept. Restoring creates a new version."), ...versions, dismissed);
+  el.replaceChildren(h("h2", {}, "Plan history"), h("p", { class: "muted" }, "Every version is kept. Restoring creates a new version."), ...versions, ...(dismissed ? [dismissed] : []));
 }
 
 function approvalText(a) {

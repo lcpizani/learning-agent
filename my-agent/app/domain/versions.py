@@ -120,8 +120,9 @@ def accept(plan: Plan, proposal_id: str, *, now: datetime, ops: list[Operation] 
         change_set = ops if edited else proposal.change_set
         if not change_set:
             raise VersionError("An edited proposal needs at least one operation.")
-        content = apply(current_content(plan), change_set, context(plan, "planner" if not edited else "learner", today))
-        summary = describe(change_set, titles)
+        before = current_content(plan)
+        content = apply(before, change_set, context(plan, "planner" if not edited else "learner", today))
+        summary = describe(change_set, titles, before)
     version = add_version(
         plan, content, trigger=proposal.trigger, approval="edited" if edited else "accepted",
         summary=summary, reason=proposal.reason, change_set=change_set, now=now,
@@ -147,10 +148,11 @@ def auto_apply(
     plan: Plan, ops: list[Operation], *, rule: str, trigger: Trigger, reason: str, now: datetime, reviewed: bool = False, today=None,
     titles: dict[str, str] | None = None,
 ) -> tuple[Proposal, PlanVersion]:
-    content = apply(current_content(plan), ops, context(plan, "planner", today))
+    before = current_content(plan)
+    content = apply(before, ops, context(plan, "planner", today))
     proposal = create_proposal(plan, trigger=trigger, reason=reason, now=now, change_set=ops, reviewed=reviewed)
     version = add_version(
-        plan, content, trigger=trigger, approval=f"rule:{rule}", summary=describe(ops, titles),
+        plan, content, trigger=trigger, approval=f"rule:{rule}", summary=describe(ops, titles, before),
         reason=reason, change_set=ops, now=now,
     )
     proposal.status = "auto_applied"
@@ -161,9 +163,10 @@ def auto_apply(
 def learner_edit(plan: Plan, ops: list[Operation], *, now: datetime, reason: str = "", today=None,
                  titles: dict[str, str] | None = None) -> PlanVersion:
     """Learner edits skip review and rules and are never blocked by quality checks."""
-    content = apply(current_content(plan), ops, context(plan, "learner", today))
+    before = current_content(plan)
+    content = apply(before, ops, context(plan, "learner", today))
     return add_version(
-        plan, content, trigger="learner", approval="learner_edit", summary=describe(ops, titles),
+        plan, content, trigger="learner", approval="learner_edit", summary=describe(ops, titles, before),
         reason=reason, change_set=ops, now=now,
     )
 

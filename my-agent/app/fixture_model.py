@@ -12,8 +12,10 @@ A script maps a purpose (set by the caller for each model request, such as
     {"tool_calls": [{"name": ..., "args": {}}]}  tool requests
     {"structured": {...}}                        the forced structured-output tool's arguments
 
-When a purpose's replies run out, the last one repeats if the script sets
-"repeat_last": true for that purpose; otherwise the run fails honestly.
+When a purpose's replies run out, the last one repeats if the script lists the
+purpose in "repeat_last", the sequence starts over if it is listed in "cycle"
+(so a rebuilt plan replays the same scripted research), and otherwise the run
+fails honestly.
 """
 
 from __future__ import annotations
@@ -63,6 +65,7 @@ class Script:
         self.match: list[str] = [m.lower() for m in data.get("match", [])]
         self.replies: dict[str, list[dict[str, Any]]] = data["replies"]
         self.repeat_last: set[str] = set(data.get("repeat_last", []))
+        self.cycle: set[str] = set(data.get("cycle", []))
         self._cursor: dict[str, int] = {}
         self._lock = threading.Lock()
 
@@ -79,7 +82,9 @@ class Script:
             if not replies:
                 raise ScriptError(f"Scenario {self.name!r} has no scripted reply for {purpose_name!r}.")
             index = self._cursor.get(purpose_name, 0)
-            if index >= len(replies):
+            if index >= len(replies) and purpose_name in self.cycle:
+                index = 0
+            elif index >= len(replies):
                 if purpose_name not in self.repeat_last:
                     raise ScriptError(
                         f"Scenario {self.name!r} ran out of scripted replies for {purpose_name!r}."

@@ -4,14 +4,53 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Learning Agent</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="/static/fonts/montserrat.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <header class="top">
-    <h1>Learning Agent</h1>
-    <span id="mode-badge" class="badge" hidden>Scripted fixture</span>
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◐</span>
+      <div>
+        <h1>Learning Agent</h1>
+        <p class="project-line"><span id="project-title">No project yet</span> <span id="project-state" class="chip" hidden></span></p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="mode-badge" class="badge badge-scripted" hidden title="Model replies are scripted and sources are recorded. No real model is called.">Scripted fixture</span>
+      <span id="sim-date" class="badge badge-date" hidden></span>
+      <button id="next-day" class="button ghost" type="button" title="Advance the simulated clock one day and run due check-ins">Next day ›</button>
+    </div>
   </header>
-  <main id="app"><p>Loading…</p></main>
+
+  <nav class="tabs" aria-label="Views">
+    <button data-view="projects">Projects</button>
+    <button data-view="chat">Chat</button>
+    <button data-view="plan">Plan &amp; calendar</button>
+    <button data-view="proposals">Proposals <span class="count" id="count-proposals" hidden></span></button>
+    <button data-view="history">History</button>
+    <button data-view="journal">What we've covered</button>
+    <button data-view="away">While you were away <span class="count" id="count-away" hidden></span></button>
+    <button data-view="settings">Settings</button>
+    <button data-view="trace">Trace</button>
+  </nav>
+
+  <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+
+  <main>
+    <section id="view-projects" class="view"></section>
+    <section id="view-chat" class="view"></section>
+    <section id="view-plan" class="view"></section>
+    <section id="view-proposals" class="view"></section>
+    <section id="view-history" class="view"></section>
+    <section id="view-journal" class="view"></section>
+    <section id="view-away" class="view"></section>
+    <section id="view-settings" class="view"></section>
+    <section id="view-trace" class="view"></section>
+  </main>
+
+  <footer class="foot">Montserrat is used under the SIL Open Font License.</footer>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

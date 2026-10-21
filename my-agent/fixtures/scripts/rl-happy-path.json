@@ -297,5 +297,10 @@
  },
  "repeat_last": [
   "plan.review.read"
+ ],
+ "cycle": [
+  "plan.research",
+  "plan.draft",
+  "plan.review"
  ]
 }

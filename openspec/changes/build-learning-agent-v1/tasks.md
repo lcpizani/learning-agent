@@ -73,12 +73,12 @@
 
 ## 7. Dashboard
 
-- [ ] 7.1 API: state, projects, chat, plan edit, history and restore, proposals accept/edit/dismiss, plan reject, settings, trace; `evaluate_due` and activity on every mutating endpoint
-- [ ] 7.2 Static page with header (title, state, Next day, simulated date, Scripted fixture badge) and the Projects, Chat, Plan and calendar, Proposals, History, Settings and Trace views
-- [ ] 7.3 Montserrat with `OFL.txt`, calm look, readable at phone width
-- [ ] 7.4 HTTP tests for each endpoint's happy path and main error; learner-added book kept without review; restore an earlier version
-- [ ] 7.5 Check: in the browser, fixture mode, a learner goes from a new project to an accepted plan
-- [ ] 7.6 Commit milestone 7
+- [x] 7.1 API: state, projects, chat, plan edit, history and restore, proposals accept/edit/dismiss, plan reject, settings, trace; `evaluate_due` and activity on every mutating endpoint
+- [x] 7.2 Static page with header (title, state, Next day, simulated date, Scripted fixture badge) and the Projects, Chat, Plan and calendar, Proposals, History, Settings and Trace views
+- [x] 7.3 Montserrat with `OFL.txt`, calm look, readable at phone width
+- [x] 7.4 HTTP tests for each endpoint's happy path and main error; learner-added book kept without review; restore an earlier version
+- [x] 7.5 Check: in the browser, fixture mode, a learner goes from a new project to an accepted plan
+- [x] 7.6 Commit milestone 7
 
 ## 8. Check-ins and rules in action
 

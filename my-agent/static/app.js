@@ -1,2 +1,737 @@
 "use strict";
-document.getElementById("app").textContent = "The dashboard arrives in milestone 7.";
+
+// Learning Agent dashboard: one page, nine views, a small JSON API.
+// All text is inserted as text nodes, never as HTML.
+
+const VIEWS = ["projects", "chat", "plan", "proposals", "history", "journal", "away", "settings", "trace"];
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const DAY_LABEL = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+const FLOW_LABEL = { intake: "Intake interview", chat: "Chat", checkin: "Check-in", mastery: "Mastery check", ending: "Plan wrap-up", rebuild: "Rebuilding" };
+const DISMISS_REASONS = ["already done", "not needed", "prefer the current plan"];
+
+const app = {
+  state: null,
+  view: "projects",
+  projectId: null,
+  busy: false,
+  trace: [],
+  traceSeq: 0,
+  traceFilter: "all",
+  editing: {},
+};
+
+// Extension points filled in by later sections of this file.
+const hooks = { lifecycleActions: null, endSessionButton: null };
+
+// Helpers
+
+function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key === "class") el.className = value;
+    else if (value === true) el.setAttribute(key, "");
+    else el.setAttribute(key, value);
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return el;
+}
+
+function remember(key, value) {
+  try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch { return null; }
+  return value;
+}
+
+function fmtDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso.length === 10 ? iso + "T12:00:00" : iso);
+  return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+}
+
+function addDays(iso, n) {
+  const d = new Date(iso + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+function weekday(iso) {
+  return DAYS[(new Date(iso + "T12:00:00Z").getUTCDay() + 6) % 7];
+}
+
+function uuid() {
+  return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)).slice(0, 12);
+}
+
+function setStatus(text, kind) {
+  const el = document.getElementById("status");
+  if (!text) { el.hidden = true; return; }
+  el.hidden = false;
+  el.className = "status" + (kind === "error" ? " error" : "");
+  el.textContent = text;
+}
+
+async function api(method, path, body) {
+  const response = await fetch(path, {
+    method,
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  let data = {};
+  try { data = await response.json(); } catch { data = {}; }
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+  return data;
+}
+
+async function act(label, fn) {
+  if (app.busy) return;
+  app.busy = true;
+  document.body.setAttribute("aria-busy", "true");
+  document.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+  setStatus(label + "…");
+  try {
+    const result = await fn();
+    setStatus("");
+    await refresh();
+    return result;
+  } catch (error) {
+    setStatus(error.message, "error");
+    await refresh().catch(() => {});
+  } finally {
+    app.busy = false;
+    document.body.removeAttribute("aria-busy");
+    document.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+  }
+}
+
+function project() { return app.state && app.state.project; }
+function plan() { return project() && project().plan; }
+function itemOf(id) { return (project() && project().items[id]) || { title: id, url: "", origin: id.startsWith("learner:") ? "learner" : "agent" }; }
+
+// Data
+
+async function refresh() {
+  const query = app.projectId ? `?project_id=${encodeURIComponent(app.projectId)}` : "";
+  app.state = await api("GET", "/api/state" + query);
+  if (app.state.project) {
+    app.projectId = app.state.project.id;
+    remember("project", app.projectId);
+  }
+  render();
+}
+
+function select(view) {
+  app.view = VIEWS.includes(view) ? view : "projects";
+  remember("view", app.view);
+  if (location.hash !== "#" + app.view) history.replaceState(null, "", "#" + app.view);
+  render();
+  if (app.view === "trace") loadTrace();
+  if (app.view === "history") loadHistory();
+  if (app.view === "journal") loadJournal();
+  if (app.view === "settings") loadSettings();
+}
+
+// Header and tabs
+
+function renderHeader() {
+  const s = app.state;
+  const p = project();
+  document.getElementById("project-title").textContent = p ? p.title : "No project yet";
+  const chip = document.getElementById("project-state");
+  chip.hidden = !p;
+  if (p) { chip.textContent = p.state.replace("_", " "); chip.className = "chip " + p.state; }
+  document.getElementById("mode-badge").hidden = !s.scripted;
+  const sim = document.getElementById("sim-date");
+  sim.hidden = !s.simulated_date;
+  sim.textContent = s.simulated_date ? `Simulated: ${fmtDate(s.simulated_date)}` : "";
+  const proposals = p ? p.proposals.length : 0;
+  const away = p ? p.notifications.length : 0;
+  const cp = document.getElementById("count-proposals");
+  cp.hidden = !proposals; cp.textContent = proposals;
+  const ca = document.getElementById("count-away");
+  ca.hidden = !away; ca.textContent = away;
+  document.querySelectorAll(".tabs button").forEach((b) => {
+    if (b.dataset.view === app.view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+}
+
+function render() {
+  if (!app.state) return;
+  renderHeader();
+  for (const view of VIEWS) {
+    const el = document.getElementById("view-" + view);
+    el.classList.toggle("shown", view === app.view);
+  }
+  const renderers = { projects: renderProjects, chat: renderChat, plan: renderPlan, proposals: renderProposals,
+    away: renderAway, trace: renderTrace };
+  if (renderers[app.view]) renderers[app.view](document.getElementById("view-" + app.view));
+}
+
+function noProject(el, text) {
+  el.replaceChildren(h("div", { class: "card" }, h("p", {}, text || "Start a project first."),
+    h("button", { class: "button", onclick: () => select("projects") }, "Go to Projects")));
+}
+
+// Projects
+
+function renderProjects(el) {
+  const s = app.state;
+  const input = h("textarea", { id: "new-topic", placeholder: "I want to learn reinforcement learning, to read research papers…", rows: 3 });
+  const start = async () => {
+    const message = input.value.trim();
+    if (!message) return input.focus();
+    const result = await act("Starting your project", () => api("POST", "/api/projects", { message }));
+    if (!result) return;
+    if (result.declined) {
+      app.declined = { message, reply: result.message };
+      render();
+    } else if (result.project_id) {
+      app.declined = null;
+      app.projectId = result.project_id;
+      await refresh();
+      select("chat");
+    } else if (result.error) {
+      setStatus(result.error, "error");
+    }
+  };
+  const children = [
+    h("div", { class: "card stack" },
+      h("h2", {}, "Start a project"),
+      h("p", { class: "muted" }, "Tell me what you want to learn and why. I'll ask a few questions, research real sources and propose a plan."),
+      input,
+      h("div", { class: "row" }, h("button", { class: "button", onclick: start }, "Start"))),
+  ];
+  if (app.declined) {
+    children.push(h("div", { class: "card stack" },
+      h("div", { class: "msg learner" }, app.declined.message),
+      h("div", { class: "msg planner" }, h("span", { class: "who" }, "Planner"), app.declined.reply)));
+  }
+  const list = h("div", { class: "card stack" }, h("h2", {}, "Your projects"));
+  if (!s.projects.length) list.append(h("p", { class: "muted" }, "No projects yet."));
+  for (const entry of s.projects) {
+    const current = project() && project().id === entry.id;
+    list.append(h("div", { class: "row spread" },
+      h("div", {}, h("strong", {}, entry.title), " ", h("span", { class: "chip " + entry.state }, entry.state.replace("_", " "))),
+      h("div", { class: "row" },
+        current ? h("span", { class: "muted small" }, "Open") :
+          h("button", { class: "button small ghost", onclick: async () => { app.projectId = entry.id; await refresh(); select("plan"); } }, "Open"),
+        lifecycleButtons(entry, current))));
+  }
+  children.push(list);
+  el.replaceChildren(...children);
+}
+
+function lifecycleButtons(entry, current) {
+  return hooks.lifecycleActions ? hooks.lifecycleActions(entry, current) : null;
+}
+
+// Chat
+
+function renderChat(el) {
+  const p = project();
+  if (!p) return noProject(el);
+  const session = p.session;
+  const log = h("div", { class: "chat", id: "chat-log" });
+  for (const m of (session ? session.messages : [])) {
+    const who = m.role === "learner" ? "You" : m.role === "planner" ? "Planner" : "";
+    log.append(h("div", { class: "msg " + m.role }, who && m.role !== "learner" ? h("span", { class: "who" }, who) : null, m.text));
+  }
+  if (!session || !session.messages.length) log.append(h("p", { class: "muted" }, "No messages yet."));
+  const box = h("textarea", { placeholder: "Write to your planner…", rows: 2, "aria-label": "Message" });
+  const send = async () => {
+    const message = box.value.trim();
+    if (!message) return box.focus();
+    box.value = "";
+    await act("The planner is thinking", () => api("POST", "/api/chat", { project_id: p.id, message }));
+  };
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+  const flow = session ? FLOW_LABEL[session.flow] || session.flow : "Chat";
+  el.replaceChildren(h("div", { class: "card" },
+    h("div", { class: "row spread" }, h("h2", {}, "Chat"), h("div", { class: "row" }, h("span", { class: "chip" }, flow), endSessionButton(p))),
+    log,
+    h("div", { class: "composer" }, box, h("button", { class: "button", onclick: send }, "Send"))));
+  log.scrollTop = log.scrollHeight;
+}
+
+function endSessionButton(p) {
+  return hooks.endSessionButton ? hooks.endSessionButton(p) : null;
+}
+
+// Plan and calendar
+
+function renderPlan(el) {
+  const p = project();
+  if (!p) return noProject(el);
+  const pl = plan();
+  if (!pl || !pl.content) {
+    const waiting = p.proposals.some((x) => x.draft);
+    return el.replaceChildren(h("div", { class: "card" },
+      h("p", {}, waiting ? "Your plan is ready to review." : "Your plan will appear here once the intake is done."),
+      waiting ? h("button", { class: "button", onclick: () => select("proposals") }, "Review it in Proposals") : null));
+  }
+  const prof = pl.profile;
+  const head = h("div", { class: "card stack" },
+    h("div", { class: "row spread" }, h("h2", {}, prof.topic), h("span", { class: "chip" }, `Version ${pl.version}`)),
+    h("p", { class: "muted" },
+      `${cap(prof.focus)} focus · ${prof.level} · ${prof.weekly_hours} h/week for ${pl.content.timeframe_weeks} weeks · `,
+      `${prof.session_days.map((d) => DAY_LABEL[d]).join(", ")}, ${prof.session_minutes} min · from ${fmtDate(prof.start_date)}`),
+    h("p", {}, prof.goal));
+  const modules = pl.content.modules.map((m) => moduleCard(p, pl, m));
+  el.replaceChildren(head, ...modules, calendarCard(pl));
+}
+
+function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
+
+function edit(ops, label) {
+  return act(label || "Saving your change", () => api("POST", `/api/projects/${project().id}/plan/edit`, { ops }));
+}
+
+function moduleCard(p, pl, m) {
+  const titleOf = (id) => (pl.content.modules.find((x) => x.id === id) || { title: id }).title;
+  const result = (pl.mastery_results || []).filter((r) => r.module_id === m.id).pop();
+  const resources = h("ul", { class: "resources" });
+  for (const ref of m.resources) {
+    const item = itemOf(ref.item_id);
+    const label = item.title + (item.authors && item.authors.length ? ` · ${item.authors.slice(0, 2).join(", ")}` : "") + (item.year ? ` (${item.year})` : "");
+    resources.append(h("li", {},
+      item.url ? h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, label) : h("span", { class: "title" }, label),
+      h("span", { class: "tag " + ref.origin }, ref.origin === "learner" ? "learner-added" : "agent-found"),
+      ref.role === "optional" ? h("span", { class: "tag optional" }, "optional") : null,
+      ref.note ? h("span", { class: "muted small" }, ref.note) : null,
+      h("button", { class: "button small quiet", title: "Remove from this module",
+        onclick: () => edit([{ op: "remove_resource", module_id: m.id, item_id: ref.item_id }], "Removing it") }, "Remove")));
+  }
+  const add = addOwnForm(m);
+  const done = m.sessions.filter((s) => s.status === "done").length;
+  return h("div", { class: "card module" + (m.known ? " known" : "") },
+    h("div", { class: "row spread" },
+      h("div", { class: "row" }, h("span", { class: "module-number" }, m.order), h("h3", {}, m.title)),
+      h("div", { class: "row" },
+        m.known ? h("span", { class: "tag" }, "known") : h("span", { class: "muted small" }, `${done}/${m.sessions.length} sessions done`),
+        result ? h("span", { class: "tag " + (result.verdict === "pass" ? "agent" : "") }, `mastery: ${result.verdict}`) : null)),
+    h("p", { class: "muted" }, m.goal),
+    m.prerequisites.length ? h("p", { class: "small muted" }, "After: " + m.prerequisites.map(titleOf).join(", ")) : null,
+    resources,
+    h("div", { class: "row" },
+      m.known ? null : h("button", { class: "button small quiet", onclick: () => edit([{ op: "mark_known", module_id: m.id }], "Marking it known") }, "I already know this"),
+      add));
+}
+
+function addOwnForm(m) {
+  const wrap = h("details", {});
+  const title = h("input", { placeholder: "Title", "aria-label": "Title" });
+  const author = h("input", { placeholder: "Author", "aria-label": "Author" });
+  const url = h("input", { placeholder: "Link (optional)", "aria-label": "Link" });
+  const kind = h("select", { "aria-label": "Kind" }, h("option", { value: "book" }, "Book"), h("option", { value: "paper" }, "Paper"), h("option", { value: "article" }, "Article"));
+  const role = h("select", { "aria-label": "Role" }, h("option", { value: "core" }, "Core"), h("option", { value: "optional" }, "Optional"));
+  const save = () => {
+    if (!title.value.trim()) return title.focus();
+    const op = { op: "add_resource", module_id: m.id, item_id: "learner:" + uuid(), role: role.value, note: "",
+      item: { title: title.value.trim(), authors: author.value.trim() ? [author.value.trim()] : [], url: url.value.trim(), kind: kind.value } };
+    edit([op], "Adding your resource");
+  };
+  wrap.append(h("summary", { class: "small" }, "Add my own resource"),
+    h("div", { class: "row", style: "margin-top:8px" }, title, author, url, kind, role, h("button", { class: "button small", onclick: save }, "Add")));
+  return wrap;
+}
+
+function calendarCard(pl) {
+  const content = pl.content;
+  const sessions = [];
+  for (const m of content.modules) for (const s of m.sessions) sessions.push({ ...s, module: m });
+  const days = new Set(pl.profile.session_days);
+  sessions.forEach((s) => days.add(weekday(s.date)));
+  const columns = DAYS.filter((d) => days.has(d));
+  const start = pl.profile.start_date;
+  const monday = addDays(start, -DAYS.indexOf(weekday(start)));
+  const lastDate = sessions.reduce((a, s) => (s.date > a ? s.date : a), addDays(start, content.timeframe_weeks * 7 - 1));
+  const weeks = Math.floor((Date.parse(lastDate) - Date.parse(monday)) / 86400000 / 7) + 1;
+  const today = app.state.today;
+  const table = h("table", { class: "calendar" },
+    h("thead", {}, h("tr", {}, h("th", {}, "Week"), columns.map((d) => h("th", {}, DAY_LABEL[d])))));
+  const body = h("tbody", {});
+  for (let w = 0; w < weeks; w++) {
+    const row = h("tr", {}, h("th", {}, `${w + 1}`));
+    for (const d of columns) {
+      const date = addDays(monday, w * 7 + DAYS.indexOf(d));
+      const here = sessions.filter((s) => s.date === date);
+      const cell = h("td", { class: (here.length ? here[0].status : "empty") + (date === today ? " today" : ""), title: date });
+      cell.append(h("div", { class: "muted" }, fmtDate(date)));
+      for (const s of here) cell.append(sessionChip(s));
+      row.append(cell);
+    }
+    body.append(row);
+  }
+  table.append(body);
+  return h("div", { class: "card" }, h("h2", {}, "Calendar"),
+    h("p", { class: "muted small" }, "Each session shows its module and status. Choose a session to move it."),
+    h("div", { class: "scroll-x" }, table));
+}
+
+function sessionChip(s) {
+  const wrap = h("details", {});
+  const date = h("input", { type: "date", value: s.date, "aria-label": "New date" });
+  wrap.append(
+    h("summary", {}, `${s.module.order}. ${s.module.title.split(":")[0]}`, h("br"), h("span", { class: "muted" }, `${s.minutes} min · ${s.status}`)),
+    s.status === "done" ? null : h("div", { class: "row", style: "margin-top:6px" }, date,
+      h("button", { class: "button small", onclick: () => edit([{ op: "move_session", session_id: s.id, new_date: date.value }], "Moving the session") }, "Move")));
+  return wrap;
+}
+
+// Proposals
+
+function moduleSummary(content, id) {
+  const m = content && content.modules.find((x) => x.id === id);
+  if (!m) return null;
+  return {
+    title: m.title,
+    known: m.known,
+    sessions: m.sessions.filter((s) => s.status !== "skipped").map((s) => `${s.id}: ${fmtDate(s.date)}`),
+    resources: m.resources.map((r) => itemOf(r.item_id).title + (r.role === "optional" ? " (optional)" : "")),
+  };
+}
+
+function diffView(before, after) {
+  const ids = [];
+  for (const c of [before, after]) if (c) for (const m of c.modules) if (!ids.includes(m.id)) ids.push(m.id);
+  const sides = [h("div", {}, h("h4", {}, "Before")), h("div", {}, h("h4", {}, "After"))];
+  let changes = 0;
+  for (const id of ids) {
+    const a = moduleSummary(before, id), b = moduleSummary(after, id);
+    if (JSON.stringify(a) === JSON.stringify(b)) continue;
+    changes++;
+    [a, b].forEach((m, i) => {
+      const other = i === 0 ? b : a;
+      if (!m) { sides[i].append(h("p", { class: "muted" }, "—")); return; }
+      sides[i].append(h("p", {}, h("strong", {}, m.title), m.known ? " (known)" : ""),
+        h("ul", { class: "ops" },
+          m.sessions.map((s) => h("li", { class: other && !other.sessions.includes(s) ? "changed" : "" }, s)),
+          m.resources.map((r) => h("li", { class: other && !other.resources.includes(r) ? "changed" : "" }, r))));
+    });
+  }
+  if (before && after && before.timeframe_weeks !== after.timeframe_weeks) {
+    changes++;
+    sides[0].append(h("p", {}, `${before.timeframe_weeks} weeks`));
+    sides[1].append(h("p", { class: "changed" }, `${after.timeframe_weeks} weeks`));
+  }
+  if (!changes) return h("p", { class: "muted" }, "No visible difference.");
+  return h("div", { class: "diff" }, sides);
+}
+
+function draftView(content) {
+  return h("div", { class: "stack" }, content.modules.map((m) =>
+    h("div", { class: "card" },
+      h("div", { class: "row" }, h("span", { class: "module-number" }, m.order), h("h3", {}, m.title)),
+      h("p", { class: "muted" }, m.goal, m.rationale ? ` — ${m.rationale}` : ""),
+      h("p", { class: "small" }, m.known ? "Already known" : `${m.sessions.length} sessions, from ${fmtDate(m.sessions[0] && m.sessions[0].date)}`),
+      h("ul", { class: "ops" }, m.resources.map((r) => {
+        const item = itemOf(r.item_id);
+        return h("li", {}, item.url ? h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, item.title) : item.title,
+          " ", h("span", { class: "tag " + r.origin }, r.origin === "learner" ? "learner-added" : "agent-found"),
+          r.role === "optional" ? " (optional)" : "");
+      })))));
+}
+
+function renderProposals(el) {
+  const p = project();
+  if (!p) return noProject(el);
+  if (!p.proposals.length) return el.replaceChildren(h("div", { class: "card" }, h("p", { class: "muted" }, "No pending proposals.")));
+  el.replaceChildren(...p.proposals.map((x) => proposalCard(p, x)));
+}
+
+function proposalCard(p, x) {
+  const card = h("div", { class: "card stack" },
+    h("div", { class: "row spread" }, h("h2", {}, x.summary), h("span", { class: "chip" }, x.trigger.replace("_", " "))),
+    x.reason ? h("p", { class: "muted" }, x.reason) : null,
+    x.error ? h("p", { class: "status error" }, x.error) : null);
+  if (x.draft) {
+    const why = h("textarea", { placeholder: "What should be different?", rows: 2, "aria-label": "What should be different" });
+    card.append(draftView(x.after),
+      h("div", { class: "row" },
+        h("button", { class: "button", onclick: () => act("Accepting your plan", () => api("POST", `/api/proposals/${x.id}/accept`)) }, "Accept this plan")),
+      h("details", {}, h("summary", {}, "Ask for a different plan"),
+        h("div", { class: "stack", style: "margin-top:8px" }, why,
+          h("button", { class: "button quiet", onclick: () => {
+            if (!why.value.trim()) return why.focus();
+            return act("Rebuilding your plan", () => api("POST", `/api/projects/${p.id}/plan/reject`, { reason: why.value.trim() }));
+          } }, "Rebuild with this"))));
+    return card;
+  }
+  card.append(h("ul", { class: "ops" }, x.change_set.map((op) => h("li", {}, opText(op)))), diffView(x.before, x.after));
+  const reason = h("select", { "aria-label": "Reason" }, DISMISS_REASONS.map((r) => h("option", { value: r }, r)), h("option", { value: "" }, "other…"));
+  const other = h("input", { placeholder: "Your reason", "aria-label": "Your reason" });
+  card.append(
+    h("div", { class: "row" },
+      h("button", { class: "button", onclick: () => act("Applying the change", () => api("POST", `/api/proposals/${x.id}/accept`)) }, "Accept"),
+      editForm(x)),
+    h("details", {}, h("summary", {}, "Dismiss"),
+      h("div", { class: "row", style: "margin-top:8px" }, reason, other,
+        h("button", { class: "button quiet", onclick: () => {
+          const why = reason.value || other.value.trim();
+          if (!why) return other.focus();
+          return act("Dismissing", () => api("POST", `/api/proposals/${x.id}/dismiss`, { reason: why }));
+        } }, "Dismiss"))));
+  return card;
+}
+
+function opText(op) {
+  const title = (id) => itemOf(id).title;
+  switch (op.op) {
+    case "move_session": return `Move ${op.session_id} to ${fmtDate(op.new_date)}`;
+    case "add_resource": return `Add ${op.item ? op.item.title : title(op.item_id)} to ${op.module_id}${op.role === "optional" ? " (optional)" : ""}`;
+    case "remove_resource": return `Remove ${title(op.item_id)} from ${op.module_id}`;
+    case "swap_resource": return `Swap ${title(op.old_item_id)} for ${title(op.new_item_id)} in ${op.module_id}`;
+    case "mark_known": return `Mark ${op.module_id} as known`;
+    case "extend_module": return `Add ${op.sessions} session(s) to ${op.module_id}`;
+    case "add_module": return `Add module “${op.module.title}”`;
+    case "remove_module": return `Remove module ${op.module_id}`;
+    case "extend_plan": return `Extend the plan by ${op.weeks} week(s)`;
+    case "restore_version": return `Restore version ${op.version}`;
+    default: return op.op;
+  }
+}
+
+function editForm(x) {
+  const wrap = h("details", {});
+  const rows = x.change_set.map((op) => {
+    const keep = h("input", { type: "checkbox", checked: true });
+    const date = op.op === "move_session" ? h("input", { type: "date", value: op.new_date }) : null;
+    return { op, keep, date, el: h("label", {}, keep, opText(op), date) };
+  });
+  const save = () => {
+    const ops = rows.filter((r) => r.keep.checked).map((r) => (r.date ? { ...r.op, new_date: r.date.value } : r.op));
+    if (!ops.length) return setStatus("Keep at least one change, or dismiss the proposal instead.", "error");
+    return act("Applying your edited change", () => api("POST", `/api/proposals/${x.id}/edit`, { ops }));
+  };
+  wrap.append(h("summary", { class: "button quiet small" }, "Edit"),
+    h("div", { class: "stack", style: "margin-top:8px" }, rows.map((r) => r.el), h("button", { class: "button small", onclick: save }, "Accept with my edits")));
+  return wrap;
+}
+
+// History
+
+async function loadHistory() {
+  const el = document.getElementById("view-history");
+  const p = project();
+  if (!p || !plan()) return noProject(el, "History appears once you have a plan.");
+  let data;
+  try { data = await api("GET", `/api/projects/${p.id}/history`); } catch (error) { return el.replaceChildren(h("p", { class: "status error" }, error.message)); }
+  const current = plan().version;
+  const versions = data.versions.map((v) => h("div", { class: "card stack" },
+    h("div", { class: "row spread" },
+      h("h3", {}, `Version ${v.number}: ${v.summary}`),
+      v.number === current ? h("span", { class: "chip active" }, "current") :
+        h("button", { class: "button small ghost", onclick: () => act(`Restoring version ${v.number}`, () => api("POST", `/api/projects/${p.id}/history/${v.number}/restore`)).then(loadHistory) }, "Restore")),
+    h("p", { class: "muted small" }, `${fmtDate(v.created_at)} · triggered by ${v.trigger.replace("_", " ")} · ${approvalText(v.approval)}`),
+    v.reason ? h("p", {}, v.reason) : null));
+  const dismissed = data.dismissed.length ? h("div", { class: "card stack" }, h("h2", {}, "Dismissed proposals"),
+    data.dismissed.map((d) => h("p", {}, h("strong", {}, d.change_set.length ? d.change_set.map(opText).join("; ") : "A plan"), ` — ${d.dismissal_reason}`))) : null;
+  el.replaceChildren(h("h2", {}, "Plan history"), h("p", { class: "muted" }, "Every version is kept. Restoring creates a new version."), ...versions, dismissed);
+}
+
+function approvalText(a) {
+  if (a.startsWith("rule:")) return `applied by your “${a.slice(5).replace("_", " ")}” rule`;
+  return { accepted: "accepted", edited: "accepted with edits", learner_edit: "your edit", restore: "restored" }[a] || a;
+}
+
+// Journal
+
+async function loadJournal() {
+  const el = document.getElementById("view-journal");
+  const p = project();
+  if (!p) return noProject(el);
+  let data;
+  try { data = await api("GET", `/api/projects/${p.id}/journal`); } catch {
+    return el.replaceChildren(h("div", { class: "card" }, h("p", { class: "muted" }, "Journal entries appear after you end a chat session.")));
+  }
+  if (!data.entries.length) return el.replaceChildren(h("div", { class: "card" }, h("p", { class: "muted" }, "No entries yet. End a chat session to write one.")));
+  el.replaceChildren(h("h2", {}, "What we've covered"), ...data.entries.slice().reverse().map((e) => h("div", { class: "card stack" },
+    h("h3", {}, fmtDate(e.date)),
+    h("p", {}, e.discussed),
+    e.hard_points ? h("p", {}, h("strong", {}, "Felt hard: "), e.hard_points) : null,
+    e.pace ? h("p", { class: "muted" }, h("strong", {}, "Pace: "), e.pace) : null)));
+}
+
+// While you were away
+
+function renderAway(el) {
+  const p = project();
+  if (!p) return noProject(el);
+  const items = p.notifications;
+  const pending = p.proposals.length;
+  const checkin = p.session && p.session.flow === "checkin" ? p.session.messages.filter((m) => m.role === "planner").pop() : null;
+  const cards = [];
+  if (checkin) cards.push(h("div", { class: "card stack" }, h("h3", {}, "Latest check-in question"), h("p", {}, checkin.text),
+    h("button", { class: "button small", onclick: () => select("chat") }, "Answer in Chat")));
+  if (pending) cards.push(h("div", { class: "card row spread" }, h("p", {}, `${pending} pending proposal${pending > 1 ? "s" : ""}.`),
+    h("button", { class: "button small ghost", onclick: () => select("proposals") }, "Review")));
+  if (!items.length && !cards.length) return el.replaceChildren(h("div", { class: "card" }, h("p", { class: "muted" }, "Nothing new.")));
+  const list = h("div", { class: "card stack" }, h("div", { class: "row spread" }, h("h2", {}, "Updates"),
+    items.length ? h("button", { class: "button small quiet", onclick: () => act("Marking as read", () => api("POST", "/api/notifications/read", { project_id: p.id })) }, "Mark all read") : null),
+    items.length ? items.slice().reverse().map((n) => h("p", {}, h("span", { class: "tag" }, n.type.replace("_", " ")), " ", n.text, h("span", { class: "muted small" }, ` · ${fmtDate(n.created_at)}`)))
+      : h("p", { class: "muted" }, "No unread updates."));
+  el.replaceChildren(...cards, list);
+}
+
+// Settings
+
+async function loadSettings() {
+  const el = document.getElementById("view-settings");
+  let s;
+  try { s = await api("GET", "/api/settings"); } catch (error) { return el.replaceChildren(h("p", { class: "status error" }, error.message)); }
+  const rules = s.approval_rules;
+  const presets = Object.entries(s.presets).map(([value, label]) =>
+    h("label", {}, h("input", { type: "radio", name: "preset", value, checked: rules.preset === value }), label));
+  presets.push(h("label", {}, h("input", { type: "radio", name: "preset", value: "", checked: !rules.preset }), "Only my custom rules"));
+  const custom = h("div", { class: "stack" });
+  const addRule = (rule) => {
+    const name = h("input", { value: rule.name || "", placeholder: "Rule name", "aria-label": "Rule name" });
+    const operation = h("select", { "aria-label": "Operation" },
+      ["move_session", "add_resource", "remove_resource", "swap_resource", "mark_known", "extend_module", "add_module", "remove_module", "extend_plan", "restore_version"]
+        .map((o) => h("option", { value: o, selected: rule.operation === o }, o.replace("_", " "))));
+    const days = h("input", { type: "number", min: 0, value: rule.max_days ?? "", placeholder: "max days", style: "width:110px", "aria-label": "Max days" });
+    const role = h("select", { "aria-label": "Role" }, h("option", { value: "" }, "any role"),
+      h("option", { value: "optional", selected: rule.role === "optional" }, "optional only"), h("option", { value: "core", selected: rule.role === "core" }, "core only"));
+    const row = h("div", { class: "row rule" }, name, operation, days, role, h("button", { class: "button small quiet", onclick: () => row.remove() }, "Remove"));
+    row.read = () => ({ name: name.value.trim() || operation.value, operation: operation.value,
+      max_days: days.value === "" ? null : Number(days.value), role: role.value || null });
+    custom.append(row);
+  };
+  rules.custom.forEach(addRule);
+  const tz = h("input", { value: s.settings.timezone, "aria-label": "Time zone" });
+  const hour = h("input", { type: "number", min: 0, max: 23, value: s.settings.checkin_hour, style: "width:80px", "aria-label": "Check-in hour" });
+  const projects = Object.entries(s.projects).map(([id, p]) => {
+    const tracking = h("input", { type: "checkbox", checked: p.tracking_on });
+    const radar = h("input", { type: "checkbox", checked: p.radar_on });
+    const cadence = h("select", {}, h("option", { value: "weekly", selected: p.radar_cadence === "weekly" }, "weekly"),
+      h("option", { value: "monthly", selected: p.radar_cadence === "monthly" }, "monthly"));
+    const el = h("div", { class: "row" }, h("strong", {}, p.title), h("span", { class: "chip " + p.state }, p.state.replace("_", " ")),
+      h("label", {}, tracking, "Tracking"), h("label", {}, radar, "Radar"), h("label", {}, "Radar cadence", cadence));
+    el.read = () => [id, { tracking_on: tracking.checked, radar_on: radar.checked, radar_cadence: cadence.value }];
+    el.original = p;
+    return el;
+  });
+  const patterns = h("div", { class: "stack" });
+  const addPattern = (pat) => {
+    const text = h("input", { value: pat.text || "", style: "flex:1 1 260px", "aria-label": "Pattern" });
+    const row = h("div", { class: "row" }, text, pat.source ? h("span", { class: "muted small" }, `from ${pat.source}`) : null,
+      h("button", { class: "button small quiet", onclick: () => row.remove() }, "Delete"));
+    row.read = () => ({ id: pat.id, text: text.value });
+    patterns.append(row);
+  };
+  s.patterns.forEach(addPattern);
+  const save = () => {
+    const chosen = el.querySelector("input[name=preset]:checked");
+    const body = {
+      approval_rules: { preset: chosen && chosen.value ? chosen.value : null, custom: [...custom.children].map((r) => r.read()) },
+      settings: { timezone: tz.value.trim() || "UTC", checkin_hour: Number(hour.value) },
+      patterns: [...patterns.children].map((r) => r.read()),
+      projects: Object.fromEntries(projects.map((p) => p.read()).filter(([id, t]) => {
+        const o = s.projects[id];
+        return o.tracking_on !== t.tracking_on || o.radar_on !== t.radar_on || o.radar_cadence !== t.radar_cadence;
+      }).map(([id, t]) => {
+        const o = s.projects[id], diff = {};
+        for (const k of Object.keys(t)) if (o[k] !== t[k]) diff[k] = t[k];
+        return [id, diff];
+      })),
+    };
+    return act("Saving settings", () => api("PUT", "/api/settings", body)).then(loadSettings);
+  };
+  el.replaceChildren(
+    h("div", { class: "card stack" }, h("h2", {}, "Approval rules"),
+      h("p", { class: "muted" }, "Changes that match your rules apply on their own and show up in While you were away. Everything else waits for you in Proposals."),
+      h("fieldset", { class: "stack" }, h("legend", {}, "Preset"), presets),
+      h("fieldset", { class: "stack" }, h("legend", {}, "Custom rules"), custom,
+        h("button", { class: "button small ghost", onclick: () => addRule({ operation: "move_session", max_days: 1 }) }, "Add a rule"))),
+    h("div", { class: "card stack" }, h("h2", {}, "Check-ins"),
+      h("div", { class: "row" }, h("label", {}, "Time zone", tz), h("label", {}, "Check-in hour", hour))),
+    h("div", { class: "card stack" }, h("h2", {}, "Tracking and radar"),
+      h("p", { class: "muted" }, "Tracking checks in after sessions and runs mastery checks. Radar looks for new papers and books."),
+      projects.length ? projects : h("p", { class: "muted" }, "No projects yet.")),
+    h("div", { class: "card stack" }, h("h2", {}, "What I've noticed about you"),
+      h("p", { class: "muted" }, "Patterns I learn from check-ins and dismissals. Correct or delete anything that's wrong."),
+      patterns, h("button", { class: "button small ghost", onclick: () => addPattern({}) }, "Add a note")),
+    h("div", { class: "row" }, h("button", { class: "button", onclick: save }, "Save settings")));
+}
+
+// Trace
+
+async function loadTrace() {
+  try {
+    const data = await api("GET", `/api/trace?since=${app.traceSeq}`);
+    app.trace.push(...data.events);
+    app.trace = app.trace.slice(-1500);
+    app.traceSeq = data.last_seq;
+  } catch (error) { setStatus(error.message, "error"); }
+  if (app.view === "trace") renderTrace(document.getElementById("view-trace"));
+}
+
+const TRACE_GROUPS = {
+  all: () => true,
+  model: (e) => e.kind.startsWith("model_"),
+  tools: (e) => e.kind.startsWith("tool"),
+  review: (e) => e.role === "reviewer" || ["review_round", "planner_responses"].includes(e.kind),
+  rules: (e) => ["rule_decision", "change_rejected", "proposal_created", "proposal_accepted", "proposal_dismissed", "learner_edit", "restore", "trigger"].includes(e.kind),
+  problems: (e) => ["validation_failure", "change_rejected", "run_failed", "model_error", "tool_limit"].includes(e.kind) || e.error === true,
+};
+
+function traceKind(e) {
+  if (e.role === "reviewer" || e.kind === "review_round") return "reviewer";
+  if (e.kind.startsWith("tool")) return "tool";
+  if (TRACE_GROUPS.problems(e)) return "problem";
+  return "";
+}
+
+function traceLine(e) {
+  switch (e.kind) {
+    case "model_request": return `${e.role} request · ${e.purpose} · skills: ${e.skills.join(", ")} · tools offered: ${e.tools_offered.join(", ")}`;
+    case "model_response": return `${e.role} response · ${e.purpose}` + (e.tool_calls && e.tool_calls.length ? ` · calls ${e.tool_calls.map((c) => c.name).join(", ")}` : "") + (e.errors && e.errors.length ? " · invalid" : "");
+    case "tool_call": return `${e.tool}(${JSON.stringify(e.args)})` + (e.error ? " · error" : "");
+    case "review_round": return `review round ${e.round}: ${e.verdict}, ${e.issues.length} issue(s)`;
+    case "planner_responses": return `planner responses to round ${e.round}` + (e.final ? " (final call)" : "");
+    case "validation_failure": return `validation failed · ${e.purpose}`;
+    case "rule_decision": return `rules: ${e.auto ? "auto-applied by " + e.rule : "needs the learner"} · ${e.change}`;
+    default: return e.kind.replace(/_/g, " ") + (e.purpose ? ` · ${e.purpose}` : "");
+  }
+}
+
+function renderTrace(el) {
+  const filter = h("select", { "aria-label": "Filter", onchange: (ev) => { app.traceFilter = ev.target.value; renderTrace(el); } },
+    Object.keys(TRACE_GROUPS).map((k) => h("option", { value: k, selected: app.traceFilter === k }, k)));
+  const events = app.trace.filter(TRACE_GROUPS[app.traceFilter]).slice().reverse().slice(0, 400);
+  el.replaceChildren(
+    h("div", { class: "row spread" }, h("div", {}, h("h2", {}, "Trace"),
+      h("p", { class: "muted small" }, "Every model request, tool call, review round, validation failure and rule decision. For development and Demo Day.")),
+      h("div", { class: "row" }, filter, h("button", { class: "button small ghost", onclick: loadTrace }, "Refresh"))),
+    ...(events.length ? events.map((e) => {
+      const detail = { ...e };
+      delete detail.seq; delete detail.at; delete detail.kind;
+      return h("details", { class: "trace-event" },
+        h("summary", {}, h("span", { class: "kind " + traceKind(e) }, e.role || e.kind.split("_")[0]), " ", traceLine(e),
+          e.scripted ? h("span", { class: "muted small" }, " · scripted") : null,
+          h("span", { class: "muted small" }, ` · #${e.seq}`)),
+        h("pre", {}, JSON.stringify(detail, null, 2)));
+    }) : [h("p", { class: "muted" }, "No events yet.")]));
+}
+
+// Start
+
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => select(b.dataset.view)));
+document.getElementById("next-day").addEventListener("click", async () => {
+  const result = await act("Advancing one day", () => api("POST", "/api/clock/next-day"));
+  if (result) {
+    const ran = result.ran.length ? `Ran: ${[...new Set(result.ran)].join(", ").replace(/_/g, " ")}.` : "Nothing was due.";
+    setStatus(`It's now ${fmtDate(result.today)}. ${ran}`);
+    if (result.ran.some((k) => ["checkin", "mastery", "plan_end"].includes(k))) select("chat");
+  }
+});
+window.addEventListener("hashchange", () => select(location.hash.slice(1)));
+
+(async function start() {
+  app.projectId = remember("project");
+  try { await refresh(); } catch (error) { setStatus(error.message, "error"); return; }
+  select(location.hash.slice(1) || remember("view") || (app.state.project ? "chat" : "projects"));
+})();

@@ -1,0 +1,668 @@
+"""Application service: loads and saves the record, runs graphs, applies their
+outputs through app/domain, and shapes state for the dashboard.
+
+Graphs never write the record; this layer does, and only through domain rules.
+One learner per process (one visitor), so a single lock serializes operations.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+from contextlib import contextmanager
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from uuid import uuid4
+
+from langchain_core.language_models import BaseChatModel
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
+from pydantic import TypeAdapter
+
+from app.broker import BrokerClient
+from app.config import Mode, Settings
+from app.domain import lifecycle, notifications, rules, versions
+from app.domain.budget import ALLOWANCE_MESSAGE, Budget, BudgetExhausted
+from app.domain.changes import ChangeError, apply, describe, is_structural, learner_items
+from app.domain.clock import Clock, DueTrigger, active_plan, evaluate_due, local_today
+from app.domain.validate import validate_change
+from app.fixture_model import SCRIPTED_LABEL, Script, ScriptedChatModel, scenario_for
+from app.graphs.common import AgentFailure, Runtime, call_structured
+from app.graphs.intake import build_intake_graph
+from app.graphs.plan_build import run_plan_build
+from app.schemas import (
+    ApprovalRules,
+    ChatMessage,
+    ChatSession,
+    ChatTurn,
+    Learner,
+    LearnerSettings,
+    Operation,
+    Plan,
+    PlanContent,
+    Profile,
+    Project,
+    ProjectIndexEntry,
+    ProposedRules,
+    ReviewRound,
+    SourceItem,
+    Trigger,
+)
+from app.store.base import RecordStore
+from app.tools.registry import ToolBox
+from app.trace import Trace
+
+OPS = TypeAdapter(list[Operation])
+MAX_SESSION_MESSAGES = 200
+
+
+class ServiceError(ValueError):
+    """A learner request that cannot be done; status is the HTTP status to answer with."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def project_key(project_id: str) -> str:
+    return f"project-{project_id}"
+
+
+class LearningService:
+    def __init__(
+        self,
+        settings: Settings,
+        store: RecordStore,
+        *,
+        broker: BrokerClient | None = None,
+        now_fn=None,
+        source_transport=None,
+        checkpointer=None,
+    ):
+        self.settings = settings
+        self.store = store
+        self.broker = broker
+        self.trace = Trace()
+        self.budget = Budget(settings.max_model_requests_per_visit)
+        self.source_transport = source_transport
+        self._now_fn = now_fn or (lambda: datetime.now(UTC))
+        self._lock = threading.RLock()
+        self._scripts: dict[str, Script] = {}
+        self._models: dict[str, BaseChatModel] = {}
+        self.checkpointer = checkpointer or self._checkpointer()
+
+    # Infrastructure
+
+    def _checkpointer(self):
+        if self.settings.mode is Mode.HOSTED:
+            return InMemorySaver()
+        from langgraph.checkpoint.sqlite import SqliteSaver
+
+        self.settings.local_data_dir.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(self.settings.local_data_dir / "checkpoints.sqlite", check_same_thread=False)
+        return SqliteSaver(connection)
+
+    def clock(self, learner: Learner | None = None) -> Clock:
+        learner = learner or self.load_learner()
+        return Clock(learner.clock_offset_days, self._now_fn)
+
+    def now(self) -> datetime:
+        return self.clock().now()
+
+    def today(self) -> date:
+        learner = self.load_learner()
+        return local_today(self.clock(learner).now(), learner.settings.timezone)
+
+    def model_for(self, project_id: str) -> BaseChatModel:
+        if self.settings.scripted:
+            if project_id not in self._models:
+                scenario = self._scripts.get(project_id)
+                if scenario is None:
+                    record = self.store.load(project_key(project_id))
+                    scenario = Script.load(scenario_for(record["title"] if record else ""))
+                    self._scripts[project_id] = scenario
+                self._models[project_id] = ScriptedChatModel(script=scenario, today=self.today)
+            return self._models[project_id]
+        if "shared" not in self._models:
+            self._models["shared"] = self.broker.chat_model()
+        return self._models["shared"]
+
+    def runtime(self) -> Runtime:
+        return Runtime(trace=self.trace, budget=self.budget, model_for=self.model_for, today=self.today,
+                       checkpointer=self.checkpointer, scripted=self.settings.scripted)
+
+    def toolbox(self, project: Project, plan: Plan | None = None) -> ToolBox:
+        from app.tools.http import source_client
+
+        http = source_client(self.settings, self.source_transport)
+        return ToolBox(self.settings, project, plan, trace=self.trace, http=http)
+
+    @contextmanager
+    def locked(self):
+        with self._lock:
+            yield
+
+    # Records
+
+    def load_learner(self) -> Learner:
+        value = self.store.load("learner")
+        return Learner.model_validate(value) if value else Learner()
+
+    def save_learner(self, learner: Learner) -> None:
+        self.store.save("learner", learner.model_dump(mode="json"))
+
+    def load_project(self, project_id: str) -> Project:
+        value = self.store.load(project_key(project_id))
+        if value is None:
+            raise ServiceError(f"Project {project_id} does not exist.", 404)
+        return Project.model_validate(value)
+
+    def all_projects(self) -> list[Project]:
+        return [self.load_project(entry.id) for entry in self.load_learner().projects]
+
+    def save_project(self, project: Project, learner: Learner | None = None) -> None:
+        prune_cache(project)
+        self.store.save(project_key(project.id), project.model_dump(mode="json"))
+        learner = learner or self.load_learner()
+        entry = ProjectIndexEntry(id=project.id, title=project.title, state=project.state, updated_at=self.now())
+        learner.projects = [e for e in learner.projects if e.id != project.id] + [entry]
+        self.save_learner(learner)
+
+    def plan_of(self, project: Project) -> Plan:
+        if not project.active_plan_id or project.active_plan_id not in project.plans:
+            raise ServiceError("This project has no plan yet.", 409)
+        return project.plans[project.active_plan_id]
+
+    # Chat transcript
+
+    def say(self, project: Project, role: str, text: str, kind: str = "chat") -> None:
+        now = self.now()
+        if project.session is None:
+            project.session = ChatSession(id=f"s-{uuid4().hex[:10]}", flow="chat", started_at=now, last_message_at=now)
+        project.session.messages.append(ChatMessage(role=role, text=text, at=now, kind=kind))
+        project.session.messages = project.session.messages[-MAX_SESSION_MESSAGES:]
+        project.session.last_message_at = now
+
+    def new_session(self, project: Project, flow: str, **context: str) -> ChatSession:
+        now = self.now()
+        messages = project.session.messages if project.session else []
+        project.session = ChatSession(id=f"s-{uuid4().hex[:10]}", flow=flow, started_at=now, last_message_at=now,
+                                      messages=messages, context=context)
+        return project.session
+
+    def thread(self, project: Project) -> dict:
+        return {"configurable": {"thread_id": project.session.id}}
+
+    # Projects and intake
+
+    def create_project(self, message: str) -> dict[str, Any]:
+        message = (message or "").strip()
+        if not message:
+            raise ServiceError("Tell me what you want to learn.")
+        with self.locked():
+            now = self.now()
+            project = Project(id=uuid4().hex[:10], title=message[:80], last_learner_activity_at=now, created_at=now)
+            if self.settings.scripted:
+                self._scripts[project.id] = Script.load(scenario_for(message))
+            session = self.new_session(project, "intake")
+            self.say(project, "learner", message, "intake")
+            try:
+                result = build_intake_graph(self.runtime()).invoke(
+                    {"project_id": project.id, "first_message": message}, self.thread(project)
+                )
+            except (AgentFailure, BudgetExhausted) as error:
+                return {"declined": False, "error": str(error), "project_id": None}
+            if result.get("declined"):
+                # Out of scope: no project is kept, only the decline.
+                return {"declined": True, "message": result["decline_message"], "project_id": None}
+            project.title = _title(message)
+            self._after_intake_step(project, result)
+            self.save_project(project)
+            return {"declined": False, "project_id": project.id, "session_id": session.id}
+
+    def _after_intake_step(self, project: Project, result: dict) -> None:
+        self.say(project, "planner", result["reply"], "intake")
+        if not result.get("done"):
+            return
+        profile = Profile.model_validate(result["profile"])
+        rules_ = ProposedRules.model_validate(result["proposed_rules"])
+        learner = self.load_learner()
+        if not project.plans:  # the first plan's intake proposes the learner's rules
+            learner.approval_rules = ApprovalRules(preset=rules_.preset, custom=rules_.custom)
+            self.save_learner(learner)
+            label = rules.PRESET_LABELS.get(rules_.preset or "", "custom rules")
+            self.say(project, "system", f"Approval rules set to “{label}”. You can change them in Settings.", "notice")
+        plan = Plan(id=f"plan-{uuid4().hex[:8]}", project_id=project.id, profile=profile,
+                    parent_plan_id=project.session.context.get("parent_plan_id"))
+        project.plans[plan.id] = plan
+        project.plan_ids.append(plan.id)
+        project.active_plan_id = plan.id
+        project.title = profile.topic
+        self.build_plan(project, plan, request=project.session.context.get("request", "The learner's first plan."))
+
+    def build_plan(self, project: Project, plan: Plan, *, request: str, keep: list[dict] | None = None) -> None:
+        self.new_session(project, "chat")
+        try:
+            result = run_plan_build(self.runtime(), self.toolbox(project, plan), project_id=project.id,
+                                    profile=plan.profile, request=request, keep=keep)
+        except BudgetExhausted:
+            self.say(project, "planner", ALLOWANCE_MESSAGE, "notice")
+            return
+        except AgentFailure as error:
+            self.trace.record("run_failed", project_id=project.id, purpose="plan.build", error=str(error))
+            self.say(project, "planner", f"I couldn't finish the plan this time: {error} Your answers are saved; "
+                                         "ask me to try again in the chat.", "notice")
+            return
+        plan.review_log.extend(ReviewRound.model_validate(r) for r in result["review_log"])
+        proposal = versions.create_proposal(
+            plan, trigger="intake", reason=request, now=self.now(),
+            draft=PlanContent.model_validate(result["content"]), reviewed=True,
+        )
+        notifications.notify(project, "proposal", "Your plan is ready to review.", self.now())
+        lines = ["Your plan is ready. Open Proposals to accept it, edit it or tell me what to change."]
+        if result.get("failed_sources"):
+            lines.append("Note: " + ", ".join(result["failed_sources"]) + " was unavailable, so I built it from the other sources.")
+        if result.get("notes"):
+            lines.append(result["notes"])
+        self.say(project, "planner", " ".join(lines))
+        self.trace.record("proposal_created", project_id=project.id, proposal_id=proposal.id, trigger="intake")
+
+    # Chat
+
+    def chat(self, project_id: str, message: str) -> dict[str, Any]:
+        message = (message or "").strip()
+        if not message or len(message) > 4000:
+            raise ServiceError("Enter 1 to 4,000 characters.")
+        with self.locked():
+            project = self.begin(project_id)
+            flow = project.session.flow if project.session else "chat"
+            self.say(project, "learner", message, flow)
+            try:
+                handler = getattr(self, f"_chat_{flow}")
+                handler(project, message)
+            except BudgetExhausted:
+                self.say(project, "planner", ALLOWANCE_MESSAGE, "notice")
+            except AgentFailure as error:
+                self.trace.record("run_failed", project_id=project.id, purpose=f"chat.{flow}", error=str(error))
+                self.say(project, "planner", f"Something went wrong on my side: {error} Nothing in your plan changed.", "notice")
+            self.save_project(project)
+            return {"ok": True}
+
+    def _chat_intake(self, project: Project, message: str) -> None:
+        result = build_intake_graph(self.runtime()).invoke(Command(resume=message), self.thread(project))
+        self._after_intake_step(project, result)
+
+    def _chat_chat(self, project: Project, message: str) -> None:
+        plan = project.plans.get(project.active_plan_id) if project.active_plan_id else None
+        context = self.chat_context(project, plan)
+        history = [m for m in (project.session.messages if project.session else []) if m.role in ("learner", "planner")][-12:]
+        from langchain_core.messages import AIMessage, HumanMessage
+
+        messages = [HumanMessage(content=m.text) if m.role == "learner" else AIMessage(content=m.text) for m in history]
+        turn = call_structured(self.runtime(), project_id=project.id, role="planner", purpose="chat",
+                               skills=["planner-core"], context=context, messages=messages, schema=ChatTurn)
+        self.say(project, "planner", turn.reply)
+        if turn.change_set and plan and plan.versions:
+            self.route_change(project, plan, turn.change_set, trigger="learner", reason=turn.reason or message)
+
+    def chat_context(self, project: Project, plan: Plan | None) -> str:
+        lines = [f"Today is {self.today().isoformat()}."]
+        if plan:
+            lines.append("Profile:\n" + plan.profile.model_dump_json())
+            if plan.versions:
+                content = plan.versions[-1].content
+                lines.append("Current plan:\n" + content.model_dump_json())
+                upcoming = sorted((s for m in content.modules for s in m.sessions
+                                   if s.status in ("scheduled", "moved") and s.date >= self.today()), key=lambda s: s.date)[:5]
+                lines.append("Upcoming sessions: " + ", ".join(f"{s.id} on {s.date}" for s in upcoming))
+        return "\n\n".join(lines)
+
+    # Learner activity and due work
+
+    def begin(self, project_id: str | None = None) -> Project | None:
+        """Every mutating endpoint: run due triggers, then load the project and record the learner's activity."""
+        self.run_due()
+        if project_id is None:
+            return None
+        project = self.load_project(project_id)
+        if lifecycle.record_activity(project, self.now()):
+            self.on_return(project)
+        return project
+
+    def on_return(self, project: Project) -> None:
+        self.say(project, "planner", "Welcome back! Your project is active again.", "notice")
+
+    def run_due(self) -> list[DueTrigger]:
+        learner = self.load_learner()
+        projects = self.all_projects()
+        runner = TriggerRunner(self, {p.id: p for p in projects})
+        ran = evaluate_due(self.clock(learner).now(), learner, projects, runner)
+        for project in runner.touched.values():
+            self.save_project(project)
+        return ran
+
+    def next_day(self) -> dict[str, Any]:
+        """The demo's Next day button: advance the simulated clock one day and run due triggers."""
+        with self.locked():
+            learner = self.load_learner()
+            learner.clock_offset_days += 1
+            self.save_learner(learner)
+            ran = self.run_due()
+            return {"offset_days": learner.clock_offset_days, "today": self.today().isoformat(),
+                    "ran": [t.kind for t in ran]}
+
+    # Changes: validate, review if structural or radar, approval rules, then auto-apply or propose
+
+    def route_change(self, project: Project, plan: Plan, ops: list[Operation], *, trigger: Trigger, reason: str,
+                     reviewed: bool = False) -> dict[str, Any]:
+        now = self.now()
+        current = versions.current_content(plan)
+        try:
+            after = apply(current, ops, versions.context(plan, "planner", self.today()))
+        except ChangeError as error:
+            self.trace.record("change_rejected", project_id=project.id, trigger=trigger, error=str(error))
+            return {"outcome": "rejected", "error": str(error)}
+        errors = validate_change(after, plan.profile, project.source_cache)
+        if errors:
+            self.trace.record("change_rejected", project_id=project.id, trigger=trigger, errors=errors)
+            return {"outcome": "rejected", "error": "; ".join(errors)}
+        if (is_structural(ops) or trigger == "radar") and not reviewed:
+            reviewed = self.review_change(project, plan, ops, reason)
+        decision = rules.decide(ops, self.load_learner().approval_rules, current)
+        self.trace.record("rule_decision", project_id=project.id, trigger=trigger, auto=decision.auto,
+                          rule=decision.rule, unmatched=decision.unmatched, change=describe(ops))
+        if decision.auto:
+            proposal, version = versions.auto_apply(plan, ops, rule=decision.rule, trigger=trigger, reason=reason,
+                                                    now=now, reviewed=reviewed, today=self.today())
+            notifications.notify(project, "auto_applied", f"{version.summary} (applied by your “{decision.rule}” rule).", now)
+            return {"outcome": "auto_applied", "proposal_id": proposal.id, "version": version.number}
+        proposal = versions.create_proposal(plan, trigger=trigger, reason=reason, now=now, change_set=ops, reviewed=reviewed)
+        notifications.notify(project, "proposal", f"New proposal: {describe(ops)}.", now)
+        return {"outcome": "proposal", "proposal_id": proposal.id}
+
+    def review_change(self, project: Project, plan: Plan, ops: list[Operation], reason: str) -> bool:
+        """Structural changes and radar additions are reviewed; the planner keeps the final call."""
+        from langchain_core.messages import HumanMessage
+
+        from app.schemas import ReviewResult
+
+        cited = {getattr(op, "item_id", None) or getattr(op, "new_item_id", None) for op in ops} - {None}
+        brief = (
+            "Review this proposed change to the learner's plan.\n\nProfile:\n" + plan.profile.model_dump_json() +
+            "\n\nCurrent plan:\n" + versions.current_content(plan).model_dump_json() +
+            "\n\nChange:\n" + OPS.dump_json(ops).decode() + "\nReason: " + reason +
+            "\n\nItems it adds:\n" + str({i: project.source_cache[i].model_dump(mode="json") for i in cited if i in project.source_cache})
+        )
+        result = call_structured(self.runtime(), project_id=project.id, role="reviewer", purpose="change.review",
+                                 skills=["reviewer-plan", "scope", f"focus-{plan.profile.focus}"], context="",
+                                 messages=[HumanMessage(content=brief)], schema=ReviewResult)
+        self.trace.record("review_round", project_id=project.id, round=1, verdict=result.verdict,
+                          issues=[i.model_dump() for i in result.issues], change=describe(ops))
+        return True
+
+    # Proposals, edits, history
+
+    def accept(self, proposal_id: str, ops_raw: list | None = None) -> dict[str, Any]:
+        with self.locked():
+            project = self.begin(self.find_proposal(proposal_id)[0].id)
+            plan = self.plan_of(project)
+            ops = OPS.validate_python(ops_raw) if ops_raw is not None else None
+            try:
+                proposal = versions.find_proposal(plan, proposal_id)
+                version = versions.accept(plan, proposal_id, now=self.now(), ops=ops, today=self.today())
+            except (versions.VersionError, ChangeError) as error:
+                raise ServiceError(str(error), 409) from error
+            for item in learner_items(ops or [], self.now()):
+                project.source_cache[item.id] = item
+            if proposal.draft is not None and project.last_radar_at is None:
+                project.last_radar_at = self.now()  # radar sweeps start counting from the accepted plan
+            self.trace.record("proposal_accepted", project_id=project.id, proposal_id=proposal_id, version=version.number,
+                              edited=ops is not None)
+            self.save_project(project)
+            return {"version": version.number}
+
+    def dismiss(self, proposal_id: str, reason: str) -> dict[str, Any]:
+        with self.locked():
+            project = self.begin(self.find_proposal(proposal_id)[0].id)
+            plan = self.plan_of(project)
+            try:
+                versions.dismiss(plan, proposal_id, reason)
+            except versions.VersionError as error:
+                raise ServiceError(str(error), 400 if "why" in str(error) else 409) from error
+            self.trace.record("proposal_dismissed", project_id=project.id, proposal_id=proposal_id, reason=reason)
+            self.save_project(project)
+            return {"ok": True}
+
+    def reject_first_plan(self, project_id: str, reason: str) -> dict[str, Any]:
+        reason = (reason or "").strip()
+        if not reason:
+            raise ServiceError("Tell me what you'd like to change, so I can rebuild the plan.")
+        with self.locked():
+            project = self.begin(project_id)
+            plan = self.plan_of(project)
+            drafts = [p for p in versions.pending(plan) if p.draft is not None]
+            if not drafts:
+                raise ServiceError("There is no plan proposal to reject.", 409)
+            versions.dismiss(plan, drafts[-1].id, reason)
+            self.say(project, "learner", f"I'd like a different plan: {reason}")
+            self.say(project, "planner", "Thanks for telling me. I'll rebuild the plan with that in mind.")
+            self.build_plan(project, plan, request=f"Rebuild the plan. The learner rejected the previous one because: {reason}",
+                            keep=_learner_keep(plan))
+            self.save_project(project)
+            return {"ok": True}
+
+    def find_proposal(self, proposal_id: str) -> tuple[Project, Plan]:
+        for project in self.all_projects():
+            for plan in project.plans.values():
+                if any(p.id == proposal_id for p in plan.proposals):
+                    return project, plan
+        raise ServiceError(f"Proposal {proposal_id} does not exist.", 404)
+
+    def edit_plan(self, project_id: str, ops_raw: list) -> dict[str, Any]:
+        with self.locked():
+            project = self.begin(project_id)
+            plan = self.plan_of(project)
+            ops = OPS.validate_python(ops_raw)
+            try:
+                version = versions.learner_edit(plan, ops, now=self.now(), today=self.today())
+            except (ChangeError, versions.VersionError) as error:
+                raise ServiceError(str(error), 409) from error
+            for item in learner_items(ops, self.now()):
+                project.source_cache[item.id] = item
+            self.trace.record("learner_edit", project_id=project.id, version=version.number, change=version.summary)
+            self.save_project(project)
+            return {"version": version.number}
+
+    def history(self, project_id: str) -> dict[str, Any]:
+        project = self.load_project(project_id)
+        return versions.history(self.plan_of(project))
+
+    def restore(self, project_id: str, number: int) -> dict[str, Any]:
+        with self.locked():
+            project = self.begin(project_id)
+            plan = self.plan_of(project)
+            try:
+                version = versions.restore(plan, number, now=self.now())
+            except versions.VersionError as error:
+                raise ServiceError(str(error), 404) from error
+            self.trace.record("restore", project_id=project.id, restored=number, version=version.number)
+            self.save_project(project)
+            return {"version": version.number}
+
+    # Settings
+
+    def get_settings(self) -> dict[str, Any]:
+        learner = self.load_learner()
+        return {
+            "approval_rules": learner.approval_rules.model_dump(mode="json"),
+            "presets": rules.PRESET_LABELS,
+            "settings": learner.settings.model_dump(mode="json"),
+            "patterns": [p.model_dump(mode="json") for p in learner.patterns],
+            "projects": {p.id: {"tracking_on": p.tracking_on, "radar_on": p.radar_on, "radar_cadence": p.radar_cadence,
+                                "state": p.state, "title": p.title} for p in self.all_projects()},
+        }
+
+    def put_settings(self, body: dict[str, Any]) -> dict[str, Any]:
+        with self.locked():
+            self.begin()
+            learner = self.load_learner()
+            if "approval_rules" in body:
+                learner.approval_rules = ApprovalRules.model_validate(body["approval_rules"])
+            if "settings" in body:
+                learner.settings = LearnerSettings.model_validate(body["settings"])
+            if "patterns" in body:
+                learner.patterns = self.edited_patterns(learner, body["patterns"])
+            self.save_learner(learner)
+            for project_id, toggles in (body.get("projects") or {}).items():
+                project = self.load_project(project_id)
+                try:
+                    if "radar_cadence" in toggles:
+                        if toggles["radar_cadence"] not in ("weekly", "monthly"):
+                            raise ServiceError("Radar cadence must be weekly or monthly.")
+                        project.radar_cadence = toggles["radar_cadence"]
+                    if "tracking_on" in toggles or "radar_on" in toggles:
+                        lifecycle.set_toggles(project, tracking_on=toggles.get("tracking_on"), radar_on=toggles.get("radar_on"))
+                except lifecycle.LifecycleError as error:
+                    raise ServiceError(str(error), 409) from error
+                self.save_project(project)
+            return self.get_settings()
+
+    def edited_patterns(self, learner: Learner, raw: list[dict]) -> list:
+        from app.schemas import Pattern
+
+        known = {p.id: p for p in learner.patterns}
+        result = []
+        for entry in raw:
+            text = str(entry.get("text", "")).strip()
+            if not text:
+                continue  # an emptied pattern is removed
+            old = known.get(entry.get("id"))
+            result.append(Pattern(id=old.id if old else f"pat-{uuid4().hex[:8]}", text=text[:300],
+                                  source=old.source if old else "learner", created_at=old.created_at if old else self.now()))
+        return result
+
+    # State for the dashboard
+
+    def state(self, project_id: str | None = None) -> dict[str, Any]:
+        with self.locked():
+            self.run_due()  # due work fires when the learner visits
+            learner = self.load_learner()
+            clock = self.clock(learner)
+            projects = sorted(self.all_projects(), key=lambda p: p.last_learner_activity_at, reverse=True)
+            chosen = next((p for p in projects if p.id == project_id), projects[0] if projects else None)
+            today = local_today(clock.now(), learner.settings.timezone)
+            return {
+                "mode": self.settings.mode.value,
+                "scripted": self.settings.scripted,
+                "scripted_label": SCRIPTED_LABEL if self.settings.scripted else None,
+                "today": today.isoformat(),
+                "simulated_date": today.isoformat() if learner.clock_offset_days else None,
+                "offset_days": learner.clock_offset_days,
+                "budget": {"used": self.budget.used, "limit": self.budget.limit},
+                "learner": {
+                    "approval_rules": learner.approval_rules.model_dump(mode="json"),
+                    "preset_label": rules.PRESET_LABELS.get(learner.approval_rules.preset or "", "Custom rules"),
+                },
+                "projects": [{"id": p.id, "title": p.title, "state": p.state, "updated_at": p.last_learner_activity_at.isoformat()}
+                             for p in projects],
+                "project": self.project_view(chosen) if chosen else None,
+                "trace_seq": self.trace.last_seq,
+            }
+
+    def project_view(self, project: Project) -> dict[str, Any]:
+        plan = project.plans.get(project.active_plan_id) if project.active_plan_id else None
+        view: dict[str, Any] = {
+            "id": project.id, "title": project.title, "state": project.state, "tracking_on": project.tracking_on,
+            "radar_on": project.radar_on, "radar_cadence": project.radar_cadence, "awaiting": project.awaiting,
+            "session": project.session.model_dump(mode="json") if project.session else None,
+            "notifications": [n.model_dump(mode="json") for n in notifications.unread(project)],
+            "plan": None, "proposals": [], "items": {},
+        }
+        if plan is None:
+            return view
+        current = versions.current(plan)
+        view["plan"] = {
+            "id": plan.id, "state": plan.state, "profile": plan.profile.model_dump(mode="json"),
+            "version": current.number if current else None,
+            "content": current.content.model_dump(mode="json") if current else None,
+            "mastery_results": [r.model_dump(mode="json") for r in plan.mastery_results],
+            "checkins": [c.model_dump(mode="json") for c in plan.checkins[-20:]],
+            "parent_plan_id": plan.parent_plan_id,
+        }
+        for proposal in versions.pending(plan):
+            entry = proposal.model_dump(mode="json")
+            entry["summary"] = "A new plan" if proposal.draft is not None else describe(proposal.change_set)
+            entry["before"] = current.content.model_dump(mode="json") if current else None
+            try:
+                entry["after"] = (proposal.draft if proposal.draft is not None else
+                                  apply(current.content, proposal.change_set, versions.context(plan, "planner", self.today()))
+                                  ).model_dump(mode="json")
+            except (ChangeError, versions.VersionError, AttributeError) as error:
+                entry["after"], entry["error"] = None, str(error)
+            view["proposals"].append(entry)
+        view["items"] = {
+            item_id: item.model_dump(mode="json", include={"id", "kind", "title", "authors", "year", "url", "origin", "signals"})
+            for item_id, item in project.source_cache.items()
+        }
+        return view
+
+
+class TriggerRunner:
+    """Runs due triggers for evaluate_due. Later milestones add check-ins, mastery, radar and endings."""
+
+    def __init__(self, service: LearningService, projects: dict[str, Project]):
+        self.service = service
+        self.projects = projects
+        self.touched: dict[str, Project] = {}
+
+    def run_trigger(self, trigger: DueTrigger, now: datetime) -> None:
+        project = self.projects[trigger.project_id]
+        handler = getattr(self.service, f"trigger_{trigger.kind}", None)
+        if handler is None:
+            return
+        self.service.trace.record("trigger", project_id=project.id, kind=trigger.kind, session_id=trigger.session_id,
+                                  module_id=trigger.module_id)
+        try:
+            handler(project, trigger)
+        except BudgetExhausted:
+            self.service.say(project, "planner", ALLOWANCE_MESSAGE, "notice")
+        except AgentFailure as error:
+            self.service.trace.record("run_failed", project_id=project.id, purpose=f"trigger.{trigger.kind}", error=str(error))
+        self.touched[project.id] = project
+
+
+def prune_cache(project: Project) -> None:
+    """Keep the source cache to items a plan cites (plus pending proposals), so the record fits."""
+    keep: set[str] = set()
+    for plan in project.plans.values():
+        for version in plan.versions:
+            keep |= {r.item_id for m in version.content.modules for r in m.resources}
+        for proposal in plan.proposals:
+            if proposal.draft is not None and proposal.status == "pending":
+                keep |= {r.item_id for m in proposal.draft.modules for r in m.resources}
+            for op in proposal.change_set:
+                keep |= {getattr(op, "item_id", None), getattr(op, "new_item_id", None)} - {None}
+    if not keep and not any(p.versions or p.proposals for p in project.plans.values()):
+        return  # nothing planned yet: keep what research found
+    project.source_cache = {k: v for k, v in project.source_cache.items() if k in keep}
+
+
+def _title(message: str) -> str:
+    text = message.strip().rstrip(".!?")
+    for prefix in ("i want to learn about ", "i want to learn ", "i'd like to learn ", "teach me about ", "teach me "):
+        if text.lower().startswith(prefix):
+            text = text[len(prefix):]
+            break
+    return (text[:1].upper() + text[1:])[:80] or "New project"
+
+
+def _learner_keep(plan: Plan) -> list[dict]:
+    keep = []
+    for version in plan.versions[-1:]:
+        for module in version.content.modules:
+            for ref in module.resources:
+                if ref.origin == "learner":
+                    keep.append({"module": module.title, "item_id": ref.item_id})
+            if module.known:
+                keep.append({"module": module.title, "known": True})
+    return keep

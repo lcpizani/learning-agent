@@ -1,21 +1,107 @@
-"""FastAPI routes, /healthz and static files."""
+"""FastAPI routes, /healthz and static files.
+
+Endpoints are plain `def` so FastAPI runs them in a worker thread; graphs and
+model calls are synchronous. The service is created on the first API call, so
+readiness never bootstraps, calls a model or reaches an external source.
+"""
 
 from __future__ import annotations
 
 import sys
+import threading
+from typing import Any
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ValidationError
 
-from app.config import APP_ROOT, ConfigError, Settings, load_settings
+from app.config import APP_ROOT, ConfigError, Mode, Settings, load_settings
+from app.service import LearningService, ServiceError
 
 STATIC_DIR = APP_ROOT / "static"
 
 
-def create_app(settings: Settings) -> FastAPI:
+class NewProject(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class ChatBody(BaseModel):
+    project_id: str
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class ProjectRef(BaseModel):
+    project_id: str
+
+
+class OpsBody(BaseModel):
+    ops: list[dict[str, Any]] = Field(min_length=1)
+
+
+class ReasonBody(BaseModel):
+    reason: str = ""
+
+
+class UpdatesBody(BaseModel):
+    wants_updates: bool
+
+
+class DeriveBody(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class ReadBody(BaseModel):
+    project_id: str
+    ids: list[str] | None = None
+
+
+def build_service(settings: Settings) -> LearningService:
+    if settings.mode is Mode.HOSTED:
+        from app.broker import BrokerClient
+        from app.store.broker_store import BrokerStore
+
+        broker = BrokerClient(settings)
+        boot = broker.bootstrap()
+        store = BrokerStore(broker.http, schema=boot.storage_schema, limit_bytes=boot.visitor_bytes)
+        return LearningService(settings, store, broker=broker)
+    from app.store.sqlite_store import SqliteStore
+
+    store = SqliteStore(settings.local_data_dir / "records.sqlite")
+    broker = None
+    if settings.mode is Mode.DEVELOPMENT:
+        from app.broker import BrokerClient
+
+        broker = BrokerClient(settings)
+    return LearningService(settings, store, broker=broker)
+
+
+def create_app(settings: Settings, service: LearningService | None = None) -> FastAPI:
     app = FastAPI(title="Learning Agent", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
+    app.state.service = service
+    lock = threading.Lock()
+
+    def svc() -> LearningService:
+        with lock:
+            if app.state.service is None:
+                app.state.service = build_service(settings)
+            return app.state.service
+
+    @app.exception_handler(ServiceError)
+    def service_error(_request: Request, error: ServiceError) -> JSONResponse:
+        return JSONResponse({"error": str(error)}, status_code=error.status)
+
+    @app.exception_handler(ValidationError)
+    def validation_error(_request: Request, error: ValidationError) -> JSONResponse:
+        problems = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()[:5])
+        return JSONResponse({"error": f"Invalid request: {problems}"}, status_code=400)
+
+    @app.exception_handler(RequestValidationError)
+    def request_error(_request: Request, error: RequestValidationError) -> JSONResponse:
+        problems = "; ".join(f"{'.'.join(map(str, e['loc'][1:])) or 'body'}: {e['msg']}" for e in error.errors()[:5])
+        return JSONResponse({"error": f"Invalid request: {problems}"}, status_code=400)
 
     @app.get("/healthz", response_class=PlainTextResponse)
     def healthz() -> str:
@@ -25,6 +111,63 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/state")
+    def state(project_id: str | None = None) -> dict:
+        return svc().state(project_id)
+
+    @app.post("/api/projects")
+    def create_project(body: NewProject) -> dict:
+        return svc().create_project(body.message)
+
+    @app.post("/api/chat")
+    def chat(body: ChatBody) -> dict:
+        return svc().chat(body.project_id, body.message)
+
+    @app.post("/api/projects/{project_id}/plan/edit")
+    def edit_plan(project_id: str, body: OpsBody) -> dict:
+        return svc().edit_plan(project_id, body.ops)
+
+    @app.get("/api/projects/{project_id}/history")
+    def history(project_id: str) -> dict:
+        return svc().history(project_id)
+
+    @app.post("/api/projects/{project_id}/history/{number}/restore")
+    def restore(project_id: str, number: int) -> dict:
+        return svc().restore(project_id, number)
+
+    @app.post("/api/proposals/{proposal_id}/accept")
+    def accept(proposal_id: str) -> dict:
+        return svc().accept(proposal_id)
+
+    @app.post("/api/proposals/{proposal_id}/edit")
+    def edit(proposal_id: str, body: OpsBody) -> dict:
+        return svc().accept(proposal_id, body.ops)
+
+    @app.post("/api/proposals/{proposal_id}/dismiss")
+    def dismiss(proposal_id: str, body: ReasonBody) -> dict:
+        return svc().dismiss(proposal_id, body.reason)
+
+    @app.post("/api/projects/{project_id}/plan/reject")
+    def reject(project_id: str, body: ReasonBody) -> dict:
+        return svc().reject_first_plan(project_id, body.reason)
+
+    @app.get("/api/settings")
+    def get_settings() -> dict:
+        return svc().get_settings()
+
+    @app.put("/api/settings")
+    def put_settings(body: dict[str, Any]) -> dict:
+        return svc().put_settings(body)
+
+    @app.post("/api/clock/next-day")
+    def next_day() -> dict:
+        return svc().next_day()
+
+    @app.get("/api/trace")
+    def trace(since: int = 0, project_id: str | None = None) -> dict:
+        service = svc()
+        return {"events": service.trace.since(since, project_id), "last_seq": service.trace.last_seq}
 
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     return app

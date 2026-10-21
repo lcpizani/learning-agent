@@ -13,13 +13,13 @@
 
 ## 1. Platform adapters
 
-- [ ] 1.1 `app/broker.py`: broker client with common headers and bootstrap checks (mode, simulated, contract version, run id; model, profile, storage schema and bytes)
-- [ ] 1.2 Chat model factory: `ChatOpenAI` at `{base}/v1/llm`, `max_retries=0`, httpx hook with a fresh operation id, expected profile and attempt limit 1
-- [ ] 1.3 Response check rejecting bad `finish_reason`, tool-call mismatch and refusals
-- [ ] 1.4 `app/store/base.py`, `sqlite_store.py`, `broker_store.py` (create with `If-None-Match: *`, update with `If-Match`, 412 reload and reapply, size check)
-- [ ] 1.5 `app/fixture_model.py`: scripted `BaseChatModel` with `bind_tools` and structured output support, replaying `fixtures/` scenarios
-- [ ] 1.6 Tests against a mocked broker: each bootstrap mismatch, request headers, incomplete responses, storage create/update/412/size; check: adapter tests pass
-- [ ] 1.7 Commit milestone 1
+- [x] 1.1 `app/broker.py`: broker client with common headers and bootstrap checks (mode, simulated, contract version, run id; model, profile, storage schema and bytes)
+- [x] 1.2 Chat model factory: `ChatOpenAI` at `{base}/v1/llm`, `max_retries=0`, httpx hook with a fresh operation id, expected profile and attempt limit 1
+- [x] 1.3 Response check rejecting bad `finish_reason`, tool-call mismatch and refusals
+- [x] 1.4 `app/store/base.py`, `sqlite_store.py`, `broker_store.py` (create with `If-None-Match: *`, update with `If-Match`, 412 reload and reapply, size check)
+- [x] 1.5 `app/fixture_model.py`: scripted `BaseChatModel` with `bind_tools` and structured output support, replaying `fixtures/` scenarios
+- [x] 1.6 Tests against a mocked broker: each bootstrap mismatch, request headers, incomplete responses, storage create/update/412/size; check: adapter tests pass
+- [x] 1.7 Commit milestone 1
 
 ## 2. Domain core
 

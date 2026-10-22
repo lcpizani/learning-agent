@@ -45,6 +45,8 @@ def _delivery_context(spec: MasteryCheckSpec, turn: int) -> str:
         "You are running a mastery check in the chat, in your own voice as the learner's teacher. "
         "Never mention who wrote it. Play the situation and persona, probe each point, one question at a time, "
         f"and set done when you have enough or after {spec.max_turns} learner replies.\n"
+        "If the learner explicitly asks to change their plan, put their request in plan_change_request and carry on "
+        "with the check; the plan chat proposes the change.\n"
         f"This is learner reply {turn} of at most {spec.max_turns}.\n"
         "Script: " + spec.model_dump_json()
     )

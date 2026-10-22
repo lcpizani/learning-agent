@@ -779,7 +779,7 @@ function opText(op, content) {
     case "swap_resource": return `Replace ${title(op.old_item_id)} with ${title(op.new_item_id)} in ${mod(op.module_id)}`;
     case "mark_known": return `Mark ${mod(op.module_id)} as already known`;
     case "extend_module": return `Add ${plural(op.sessions, "session")} to ${mod(op.module_id)}`;
-    case "add_module": return `Add the module “${op.module.title}”`;
+    case "add_module": return `Add the module “${op.module.title}”` + (op.before_module_id ? ` before ${mod(op.before_module_id)}` : "");
     case "remove_module": return `Remove the module ${mod(op.module_id)}`;
     case "extend_plan": return `Extend the plan by ${plural(op.weeks, "week")}`;
     case "restore_version": return `Restore version ${op.version}`;
@@ -1023,7 +1023,7 @@ const TRACE_GROUPS = {
   tools: (e) => e.kind.startsWith("tool"),
   review: (e) => e.role === "reviewer" || ["review_round", "planner_responses"].includes(e.kind),
   rules: (e) => ["rule_decision", "change_rejected", "proposal_created", "proposal_accepted", "proposal_dismissed", "learner_edit", "restore", "trigger"].includes(e.kind),
-  problems: (e) => ["validation_failure", "change_rejected", "unbacked_change_claim", "run_failed", "model_error", "tool_limit"].includes(e.kind) || e.error === true,
+  problems: (e) => ["validation_failure", "change_rejected", "chat_turn_corrected", "run_failed", "model_error", "tool_limit"].includes(e.kind) || e.error === true,
 };
 
 function traceKind(e) {

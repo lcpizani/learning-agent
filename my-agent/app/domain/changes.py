@@ -87,10 +87,15 @@ def all_sessions(content: PlanContent) -> list[Session]:
     return [s for m in content.modules for s in m.sessions]
 
 
-def free_slots(content: PlanContent, profile: Profile, *, after: date | None = None) -> Iterator[date]:
-    """Session days inside the timeframe with no session and room left in that week."""
-    taken = {s.date for s in all_sessions(content) if s.status != "skipped"}
-    per_week = Counter(week_start(s.date) for s in all_sessions(content) if s.status != "skipped")
+def free_slots(content: PlanContent, profile: Profile, *, after: date | None = None,
+               ignore: frozenset[str] = frozenset()) -> Iterator[date]:
+    """Session days inside the timeframe with no session and room left in that week.
+
+    Sessions in ignore do not take a day, so they can be placed again.
+    """
+    placed = [s for s in all_sessions(content) if s.status != "skipped" and s.id not in ignore]
+    taken = {s.date for s in placed}
+    per_week = Counter(week_start(s.date) for s in placed)
     capacity = sessions_per_week(profile)
     start = max(profile.start_date, after or profile.start_date)
     for day in session_dates(profile, start, plan_end(profile, content)):
@@ -236,9 +241,15 @@ def _add_module(content: PlanContent, op: AddModule, ctx: ApplyContext) -> None:
         _module(content, prerequisite)
     if any(r.origin == "learner" for r in new.resources) and ctx.actor != "learner":
         raise ChangeError("Only the learner can add learner items.")
+    if op.after_module_id is not None and op.before_module_id is not None:
+        raise ChangeError("Give after_module_id or before_module_id, not both.")
     index = len(content.modules)
     if op.after_module_id is not None:
         index = content.modules.index(_module(content, op.after_module_id)) + 1
+    elif op.before_module_id is not None:
+        index = content.modules.index(_module(content, op.before_module_id))
+        if op.before_module_id in new.prerequisites:
+            raise ChangeError(f"Module {new.id} cannot come before its prerequisite {op.before_module_id}.")
     module = Module(
         id=new.id, title=new.title, goal=new.goal, order=0,
         prerequisites=list(new.prerequisites), resources=list(new.resources),
@@ -246,7 +257,35 @@ def _add_module(content: PlanContent, op: AddModule, ctx: ApplyContext) -> None:
     content.modules.insert(index, module)
     for order, m in enumerate(content.modules, start=1):
         m.order = order
-    add_sessions(content, ctx.profile, module, new.session_count, new.session_minutes or ctx.profile.session_minutes, _tomorrow(ctx))
+    minutes = new.session_minutes or ctx.profile.session_minutes
+    if op.before_module_id is None:
+        add_sessions(content, ctx.profile, module, new.session_count, minutes, _tomorrow(ctx))
+    else:
+        _schedule_ahead(content, ctx.profile, module, content.modules[index + 1:], new.session_count, minutes, _tomorrow(ctx))
+
+
+def _schedule_ahead(content: PlanContent, profile: Profile, module: Module, later: list[Module], count: int,
+                    minutes: int, after: date | None) -> None:
+    """Give a module inserted early the first free days, then place the later modules' upcoming sessions after it, in order."""
+    upcoming = sorted(
+        (s for m in later for s in m.sessions if s.status in PENDING_STATUSES and (after is None or s.date >= after)),
+        key=lambda s: (s.date, s.id),
+    )
+    slots = free_slots(content, profile, after=after, ignore=frozenset(s.id for s in upcoming))
+    core = [r.item_id for r in module.resources if r.role == "core"] or [r.item_id for r in module.resources]
+    for _ in range(count):
+        day = next(slots, None)
+        if day is None:
+            raise ChangeError(f"The plan has no free session day left for module {module.id}; extend the plan first.")
+        module.sessions.append(Session(id=next_session_id(module), date=day, minutes=minutes, resource_ids=core[:3]))
+    for session in upcoming:
+        day = next(slots, None)
+        if day is None:
+            raise ChangeError("Moving the later sessions back runs past the plan's end; extend the plan first.")
+        if day != session.date:
+            session.moved_from.append(session.date)
+            session.date = day
+            session.status = "moved"
 
 
 def _remove_module(content: PlanContent, op: RemoveModule, ctx: ApplyContext) -> None:
@@ -368,7 +407,8 @@ def describe(ops: list[Operation], titles: dict[str, str] | None = None, content
             case "extend_module":
                 parts.append(f"add {_plural(op.sessions, 'session')} to {module(op.module_id)}")
             case "add_module":
-                parts.append(f"add the module {op.module.title}")
+                where = f" before {module(op.before_module_id)}" if op.before_module_id else ""
+                parts.append(f"add the module {op.module.title}{where}")
             case "remove_module":
                 parts.append(f"remove the module {module(op.module_id)}")
             case "extend_plan":

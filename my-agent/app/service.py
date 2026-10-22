@@ -80,19 +80,45 @@ CHANGE_CLAIM = re.compile(
     r"|\blocked in\b|\bwill post\b|\bfor your approval\b",
     re.IGNORECASE,
 )
-UNBACKED_CHANGE = (
-    "Application note, not from the learner: your reply says you are proposing or making a change to the plan, but "
-    "change_set and rebuild are both empty, so nothing would reach the learner. To propose it now, put the operations "
-    "in change_set (for example add_module and extend_plan), or fill rebuild for a plan not accepted yet. If you are "
-    "still asking the learner first, rewrite the reply so it asks and does not say the change is being made."
+NOTE = "Application note, not from the learner: "
+UNBACKED_CHANGE = NOTE + (
+    "the learner asked for a change to the plan, or your reply says you are making one, but change_set and rebuild "
+    "are both empty, so nothing would reach the learner. Put the operations in change_set now (for example "
+    "add_module, remove_module, move_session, extend_plan). Propose your best reading of the request; the learner "
+    "can still edit or dismiss the proposal. Only if the change cannot be written without one answer from the "
+    "learner, set waiting_for_answer, ask that one question, and do not say the change is being made."
+)
+REBUILD_ACCEPTED = NOTE + (
+    "this plan is already accepted, so rebuild is not available. Write the change the learner wants as change_set "
+    "operations instead: remove_module and add_module for a new structure, extend_plan for more weeks, and so on."
 )
 NOTHING_CHANGED = "Nothing in your plan has changed yet: no change came with that message. Ask again if you want it proposed."
 CHANGE_NOT_PROPOSED = "That change couldn't be proposed, so your plan is unchanged. Ask me again and I'll try another way."
+REPLACED_IN_CHAT = "Replaced by a newer request in chat"
 
 
 def unbacked_claim(turn: ChatTurn) -> bool:
-    """The reply announces a plan change but carries no change_set or rebuild for the application to act on."""
-    return not turn.change_set and not turn.rebuild.strip() and bool(CHANGE_CLAIM.search(turn.reply))
+    """The learner asked for a change, or the reply announces one, but the turn carries nothing to act on."""
+    if turn.change_set or turn.rebuild.strip():
+        return False
+    return (turn.learner_asked_for_change and not turn.waiting_for_answer) or bool(CHANGE_CLAIM.search(turn.reply))
+
+
+def chat_turn_problem(turn: ChatTurn, plan: Plan | None) -> str | None:
+    """Why the application cannot act on this chat turn as the learner expects, or None when it can."""
+    if plan is None:
+        return None
+    if plan.versions and turn.rebuild.strip():
+        return REBUILD_ACCEPTED
+    if turn.replaces_proposal_id:
+        waiting = [p.id for p in versions.pending(plan) if p.draft is None]
+        if turn.replaces_proposal_id not in waiting:
+            return NOTE + (f"{turn.replaces_proposal_id} is not a pending proposal. Use one of: {', '.join(waiting)}, "
+                           "or leave replaces_proposal_id empty." if waiting else
+                           f"{turn.replaces_proposal_id} is not a pending proposal; leave replaces_proposal_id empty.")
+    if unbacked_claim(turn):
+        return UNBACKED_CHANGE
+    return None
 
 
 class ServiceError(ValueError):
@@ -387,38 +413,60 @@ class LearningService:
 
     def _chat_chat(self, project: Project, message: str) -> None:
         plan = project.plans.get(project.active_plan_id) if project.active_plan_id else None
-        context = self.chat_context(project, plan)
-        history = [m for m in (project.session.messages if project.session else []) if m.role in ("learner", "planner")][-12:]
+        self.plan_chat_turn(project, plan, message)
+
+    def plan_chat_turn(self, project: Project, plan: Plan | None, message: str) -> None:
+        """One planner turn with the whole plan in view. Any conversation hands explicit change requests here, so a
+        change the learner asks for always takes the shared change path or ends in an honest notice."""
         from langchain_core.messages import AIMessage, HumanMessage
 
+        context = self.chat_context(project, plan)
+        history = [m for m in (project.session.messages if project.session else []) if m.role in ("learner", "planner")][-12:]
         messages = [HumanMessage(content=m.text) if m.role == "learner" else AIMessage(content=m.text) for m in history]
+        if not history or history[-1].text != message:
+            messages.append(HumanMessage(content=message))  # a request handed over from another conversation
         with variables(learner_message=message):
             turn = call_structured(self.runtime(), project_id=project.id, role="planner", purpose="chat",
                                    skills=["planner-core"], context=context, messages=messages, schema=ChatTurn)
-            if plan and unbacked_claim(turn):
-                self.trace.record("unbacked_change_claim", project_id=project.id, attempt=1, reply=turn.reply[:300])
+            problem = chat_turn_problem(turn, plan)
+            if problem:
+                self.trace.record("chat_turn_corrected", project_id=project.id, attempt=1, problem=problem,
+                                  reply=turn.reply[:300])
                 turn = call_structured(
                     self.runtime(), project_id=project.id, role="planner", purpose="chat", skills=["planner-core"],
                     context=context, schema=ChatTurn,
-                    messages=[*messages, AIMessage(content=turn.reply), HumanMessage(content=UNBACKED_CHANGE)],
+                    messages=[*messages, AIMessage(content=turn.reply), HumanMessage(content=problem)],
                 )
         self.say(project, "planner", turn.reply)
-        if plan and unbacked_claim(turn):
-            self.trace.record("unbacked_change_claim", project_id=project.id, attempt=2, reply=turn.reply[:300])
+        problem = chat_turn_problem(turn, plan)
+        if problem:
+            self.trace.record("chat_turn_corrected", project_id=project.id, attempt=2, problem=problem,
+                              reply=turn.reply[:300])
             self.say(project, "system", NOTHING_CHANGED, "notice")
             return
+        if plan is None:
+            return
         rebuild = turn.rebuild.strip()
-        if plan and not plan.versions and turn.change_set and not rebuild:
+        if not plan.versions and turn.change_set and not rebuild:
             rebuild = turn.reason or message  # edits to a plan not accepted yet: rebuild the proposal with them
-        if rebuild and plan and not plan.versions:
-            self.rebuild_proposed_plan(project, plan, rebuild)
-        elif rebuild and plan:
-            self.say(project, "system", "Your plan is already accepted, so it can't be rebuilt from scratch here. "
-                     "Ask for the changes you want and I'll propose them, or use Restart to build a new plan.", "notice")
-        elif turn.change_set and plan and plan.versions:
+        if rebuild:
+            self.rebuild_proposed_plan(project, plan, rebuild)  # only a plan not accepted yet gets here
+        elif turn.change_set:
             outcome = self.route_change(project, plan, turn.change_set, trigger="learner", reason=turn.reason or message)
             if outcome["outcome"] == "rejected":  # the trace keeps the validation errors
                 self.say(project, "system", CHANGE_NOT_PROPOSED, "notice")
+            elif turn.replaces_proposal_id:
+                versions.dismiss(plan, turn.replaces_proposal_id, REPLACED_IN_CHAT)
+                self.trace.record("proposal_dismissed", project_id=project.id, proposal_id=turn.replaces_proposal_id,
+                                  reason=REPLACED_IN_CHAT)
+
+    def hand_over_change_request(self, project: Project, plan: Plan, request: str, *, flow: str) -> None:
+        """A check-in or mastery check heard an explicit change request: the plan chat proposes it."""
+        request = request.strip()
+        if not request:
+            return
+        self.trace.record("change_request_handed_over", project_id=project.id, flow=flow, request=request[:300])
+        self.plan_chat_turn(project, plan, request)
 
     def rebuild_proposed_plan(self, project: Project, plan: Plan, reason: str) -> None:
         """Replace a plan proposal that is not accepted yet: dismiss it with the reason, then build again."""
@@ -453,6 +501,14 @@ class LearningService:
                 upcoming = sorted((s for m in content.modules for s in m.sessions
                                    if s.status in ("scheduled", "moved") and s.date >= self.today()), key=lambda s: s.date)[:5]
                 lines.append("Upcoming sessions: " + ", ".join(f"{s.id} on {s.date}" for s in upcoming))
+                lines.append("This plan is accepted: write any change the learner asks for, even a new structure, as "
+                             "change_set operations. rebuild is not available.")
+                waiting = [p for p in versions.pending(plan) if p.draft is None]
+                if waiting:
+                    titles = self.titles(project)
+                    lines.append("Pending proposals, not applied yet (the learner decides):\n" + "\n".join(
+                        f"- {p.id}: {describe(p.change_set, titles, content)}. Reason: {p.reason}" for p in waiting)
+                        + "\nTo change one, put the full corrected change in change_set and its id in replaces_proposal_id.")
         return "\n\n".join(lines)
 
     # Learner activity and due work
@@ -578,6 +634,7 @@ class LearningService:
                                   change=describe(result.change_set, self.titles(project), versions.current_content(plan)))
             ctx["asked_why"] = "yes"
             self.say(project, "planner", result.reply, "checkin")
+            self.hand_over_change_request(project, plan, result.plan_change_request, flow="checkin")
             return
         checkin.answer = " / ".join(replies)
         checkin.outcome = result.outcome
@@ -593,7 +650,10 @@ class LearningService:
                 self.say(project, "system", "Applied by your approval rules: " + plan.versions[-1].summary + ".", "notice")
             elif outcome["outcome"] == "proposal":
                 self.say(project, "system", "I've put that change in Proposals for you to accept, edit or dismiss.", "notice")
+            else:  # the trace keeps the validation errors
+                self.say(project, "system", CHANGE_NOT_PROPOSED, "notice")
         self.new_session(project, "chat")
+        self.hand_over_change_request(project, plan, result.plan_change_request, flow="checkin")
 
     # Mastery checks
 
@@ -634,6 +694,7 @@ class LearningService:
                 turn = mastery_graph.deliver(self.runtime(), project_id=project.id, profile=plan.profile, spec=spec,
                                              transcript=transcript)
                 self.say(project, "planner", turn.reply, "mastery")
+                self.hand_over_change_request(project, plan, turn.plan_change_request, flow="mastery")
                 if not turn.done:
                     return
                 transcript = self._mastery_transcript(project)

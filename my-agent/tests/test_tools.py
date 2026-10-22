@@ -11,7 +11,7 @@ from app.schemas import AddResource, LearnerItem, Plan, Project
 from app.domain import versions
 from app.tools.http import RecordedTransport, recording_key, source_client
 from app.tools.openalex import rebuild_abstract
-from app.tools.youtube import duration_minutes, video_id
+from app.tools.youtube import MAX_RESULTS, duration_minutes, video_id
 from app.tools.registry import PLANNER_TOOLS, REVIEWER_TOOLS, ToolBox
 from app.trace import Trace
 from tests.domain_fixtures import NOW, accepted_plan
@@ -263,3 +263,20 @@ def test_video_durations():
     assert duration_minutes("P1DT2H") == 1560
     assert duration_minutes("P0D") == 0
     assert duration_minutes("PT") is None and duration_minutes(None) is None and duration_minutes("1:02:03") is None
+
+
+def test_a_full_page_of_videos_fits_in_one_observation():
+    def page(request):
+        assert request.url.params["maxResults"] == "20"
+        hits = [{"id": {"kind": "youtube#video", "videoId": f"longVideo{n:02d}"},
+                 "snippet": {"publishedAt": "2024-01-01T00:00:00Z", "channelId": "UCxxxxxxxxxxxxxxxxxxxxxx",
+                             "channelTitle": "A Fairly Long University Channel Name", "title": "T" * 100, "description": "D" * 500}}
+                for n in range(20)]
+        return httpx.Response(200, json={"items": hits})
+
+    b = development_box({"YOUTUBE_API_KEY": "k"}, httpx.MockTransport(page))
+    assert MAX_RESULTS == 20
+    text = b.call("search_videos", {"query": "financial markets lecture"})  # the default asks for the full page
+    assert "truncated" not in text
+    assert len(json.loads(text)["results"]) == 20
+    assert "Invalid arguments for search_videos" in call(b, "search_videos", query="markets", limit=21)["error"]

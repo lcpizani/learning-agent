@@ -15,20 +15,24 @@ The intake's first planner turn SHALL return a `ScopeDecision`. Out of scope, th
 - **WHEN** the learner asks to learn the history of Europe
 - **THEN** the intake continues
 
-### Requirement: One question per turn
-In scope, the planner SHALL ask one question per turn (`IntakeTurn`), pausing with `interrupt()` for each answer and resuming with `Command(resume=...)` on the chat session's thread, until code finds every required profile field. It ends with a `Profile` and proposed approval rules, then starts the plan build.
+### Requirement: Intake form
+In scope, the intake SHALL show a form with every interview question at once (`IntakeAnswers`): topic, interests, goal, focus, prior knowledge, weeks, days, session length, start date, approval preset and notes. Code SHALL validate the form before any model call. The planner SHALL read the answers in one call (`IntakeReading`) and judge topic title, breadth, subtopics, level, prior knowledge and goal; focus, schedule and approval rules SHALL come from the form as given. The answers SHALL be kept on the plan and prefill the learner's next form. The plan build then starts.
 
 #### Scenario: Scripted intake
-- **WHEN** a scripted intake for Reinforcement Learning, research focus, 6 weeks, completes
-- **THEN** a valid profile and proposed rules are produced and the plan build starts
+- **WHEN** a scripted intake form for Reinforcement Learning, research focus, 6 weeks, is sent
+- **THEN** a valid profile is produced in one planner call, the approval rules are set and the plan build starts
 
 #### Scenario: Broad topic narrowed
-- **WHEN** the learner asks for neuroscience
-- **THEN** the intake asks which part before the profile is complete, recording `breadth` and subtopics
+- **WHEN** the learner asks for neuroscience and names computational neuroscience under their interests
+- **THEN** the profile records `breadth: broad` with that subtopic
+
+#### Scenario: Reading fails
+- **WHEN** the planner's reading is invalid twice
+- **THEN** the answers are kept and Retry reads them again
 
 ### Requirement: Derived plan intake
-For a derived plan, the intake SHALL ask only what changed.
+For a derived plan, the form SHALL open prefilled with the parent's answers and the new focus, and the planner SHALL read it with the parent profile.
 
-#### Scenario: Short intake
+#### Scenario: Prefilled form
 - **WHEN** a derived plan starts
-- **THEN** the intake reuses the parent profile and asks only about changes
+- **THEN** the form carries over the parent's goal, schedule and rules, and the learner changes only what's different

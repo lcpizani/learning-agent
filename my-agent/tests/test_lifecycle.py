@@ -124,8 +124,11 @@ def test_derived_plan_inherits_its_parents_progress(env):
     assert post(client, f"/api/projects/{project_id}/derive", {"message": ""}).status_code == 400
     assert post(client, f"/api/projects/{project_id}/derive", {"message": "Go deeper into robotics"}).json()["ok"]
     project = state(client)
-    assert project["session"]["flow"] == "intake" and "go deeper" in project["session"]["messages"][-1]["text"].lower()
-    project = say(client, project_id, "Deep RL for robotics, same time")
+    assert project["session"]["flow"] == "intake" and "more focused plan" in project["session"]["messages"][-1]["text"]
+    prefill = project["intake"]["answers"]  # the parent's answers carry over, with the new focus
+    assert prefill["interests"] == "Go deeper into robotics" and prefill["session_days"] == ["mon", "wed", "fri"]
+    assert prefill["goal"] == "To read research papers" and prefill["preset"] == "hands_off"
+    project = finish_intake(client, project_id, **{k: v for k, v in prefill.items() if k != "start_date"})
     [draft] = [p for p in project["proposals"] if p["draft"]]
     titles = [(m["title"], m["known"]) for m in draft["after"]["modules"]]
     assert titles[:2] == [("Foundations: agents, rewards and MDPs", True), ("Value-based methods: Q-learning to DQN", True)]
@@ -189,7 +192,7 @@ def test_multiple_projects_are_independent(env):
     states = {p["id"]: p["state"] for p in client.get("/api/state").json()["projects"]}
     assert states == {rl: "archived", neuro: "active"}
     neuro_view = client.get("/api/state", params={"project_id": neuro}).json()["project"]
-    assert neuro_view["session"]["flow"] == "intake" and "Which part interests you most" in neuro_view["session"]["messages"][-1]["text"]
+    assert neuro_view["session"]["flow"] == "intake" and neuro_view["intake"]["answers"]["topic"] == "I want to learn neuroscience"
 
 
 def test_no_stale_checkins_while_a_catch_up_waits(env):

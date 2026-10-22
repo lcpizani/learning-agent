@@ -16,63 +16,16 @@
     }
    }
   ],
-  "intake.turn": [
+  "intake.profile": [
    {
     "structured": {
-     "reply": "Great choice. What draws you to reinforcement learning: explaining it to a friend, reading research papers, applying it at work, or holding your own in a discussion?",
-     "done": false
-    }
-   },
-   {
-    "structured": {
-     "reply": "What do you already know? For example probability, linear algebra, Python or any machine learning?",
-     "done": false
-    }
-   },
-   {
-    "structured": {
-     "reply": "How many hours a week can you give it, and for how many weeks?",
-     "done": false
-    }
-   },
-   {
-    "structured": {
-     "reply": "Which days can you study, and how long is each session?",
-     "done": false
-    }
-   },
-   {
-    "structured": {
-     "reply": "How hands-on do you want to be with your plan? I can ask you about every change, handle small things like moving a session by a day, or take care of most changes myself.",
-     "done": false
-    }
-   },
-   {
-    "structured": {
-     "reply": "Thanks. Here's what I have: reinforcement learning for reading research, as a beginner with probability and Python, 3 hours a week for 6 weeks, Mondays, Wednesdays and Fridays for an hour, starting next Monday. Small changes can apply on their own. I'm researching your plan now.",
-     "done": true,
-     "profile": {
-      "topic": "Reinforcement learning",
-      "breadth": "specific",
-      "subtopics": [],
-      "focus": "research",
-      "level": "beginner",
-      "prior_knowledge": "Probability and some Python; no machine learning yet",
-      "goal": "Read and critique reinforcement learning papers",
-      "weekly_hours": 3,
-      "timeframe_weeks": 6,
-      "start_date": "${next_monday}",
-      "session_days": [
-       "mon",
-       "wed",
-       "fri"
-      ],
-      "session_minutes": 60
-     },
-     "proposed_rules": {
-      "preset": "small_stuff",
-      "custom": []
-     }
+     "topic": "Reinforcement learning",
+     "breadth": "specific",
+     "subtopics": [],
+     "level": "beginner",
+     "prior_knowledge": "Probability and some Python; no machine learning yet",
+     "goal": "Read and critique reinforcement learning papers",
+     "reply": "Thanks. Here's how I read it: reinforcement learning so you can read and critique research papers. With probability and Python but no machine learning yet, I'll start you as a beginner. I'm researching your plan now."
     }
    }
   ],
@@ -583,36 +536,13 @@
   "intake.derived": [
    {
     "structured": {
-     "reply": "Great idea to go deeper. Which direction: deep RL for robotics, multi-agent RL, or RL theory? And is your weekly time the same?",
-     "done": false
-    }
-   },
-   {
-    "structured": {
-     "reply": "Deep reinforcement learning for robotics, same time and days, starting next Monday. I'll keep what you've already mastered as known. Researching the new plan now.",
-     "done": true,
-     "profile": {
-      "topic": "Deep reinforcement learning for robotics",
-      "breadth": "specific",
-      "subtopics": [],
-      "focus": "research",
-      "level": "intermediate",
-      "prior_knowledge": "Completed the foundations of reinforcement learning",
-      "goal": "Read and critique deep RL robotics papers",
-      "weekly_hours": 3,
-      "timeframe_weeks": 6,
-      "start_date": "${next_monday}",
-      "session_days": [
-       "mon",
-       "wed",
-       "fri"
-      ],
-      "session_minutes": 60
-     },
-     "proposed_rules": {
-      "preset": "small_stuff",
-      "custom": []
-     }
+     "topic": "Deep reinforcement learning for robotics",
+     "breadth": "specific",
+     "subtopics": [],
+     "level": "intermediate",
+     "prior_knowledge": "Completed the foundations of reinforcement learning",
+     "goal": "Read and critique deep RL robotics papers",
+     "reply": "Deep reinforcement learning for robotics, same time and days, starting next Monday. I'll keep what you've already mastered as known. Researching the new plan now."
     }
    }
   ],

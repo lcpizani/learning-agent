@@ -6,7 +6,7 @@ real chat model (bind_tools, with_structured_output), so the same graphs run in
 all three modes.
 
 A script maps a purpose (set by the caller for each model request, such as
-"intake.turn" or "plan.review") to a list of replies used in order:
+"intake.profile" or "plan.review") to a list of replies used in order:
 
     {"content": "text"}                          a plain reply
     {"tool_calls": [{"name": ..., "args": {}}]}  tool requests

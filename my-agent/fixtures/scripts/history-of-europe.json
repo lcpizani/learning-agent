@@ -16,16 +16,26 @@
     }
    }
   ],
-  "intake.turn": [
+  "intake.profile": [
    {
     "structured": {
-     "reply": "Europe has a long history. Is there a period you care about most, or do you want a broad overview from antiquity to today?",
-     "done": false
+     "topic": "History of Europe",
+     "breadth": "broad",
+     "subtopics": [
+      "Antiquity",
+      "The Middle Ages",
+      "Early modern Europe",
+      "Modern Europe"
+     ],
+     "level": "beginner",
+     "prior_knowledge": "School history only",
+     "goal": "Explain the main periods of European history to a friend",
+     "reply": "You didn't pick a period, so I'll give you a broad overview from antiquity to today, covering wars as established history rather than the focus. I'm researching your plan now."
     }
    }
   ]
  },
  "repeat_last": [
-  "intake.turn"
+  "intake.profile"
  ]
 }

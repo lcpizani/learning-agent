@@ -50,3 +50,38 @@ def test_a_refused_bootstrap_fails_the_run_without_crashing_the_page(tmp_path):
     assert response.status_code != 500
     assert "not-a-token" not in response.text
     assert client.get("/api/state").status_code == 200
+
+
+def dev_service(tmp_path, completions, echo=None):
+    broker = FakeBroker(boot=boot_body(), completions=completions)
+    settings = load_settings({"WORKSHOP_DEVELOPMENT_URL": "https://gw.test/api/development",
+                              "WORKSHOP_DEVELOPMENT_TOKEN": "dev-token", "LOCAL_DATA_DIR": str(tmp_path)})
+    service = LearningService(settings, SqliteStore(tmp_path / "records.sqlite"),
+                              broker=BrokerClient(settings, transport=httpx.MockTransport(broker)))
+    if echo is not None:
+        service.trace.echo = echo
+    return service, TestClient(create_app(settings, service))
+
+
+def test_json_written_as_text_is_accepted(tmp_path):
+    decline = {"in_scope": False, "reason": "Politics", "message": "That's outside what I cover for now."}
+    text = "Here is my decision:\n```json\n" + json.dumps(decline) + "\n```"
+    service, client = dev_service(tmp_path, [completion(content=text)])
+    result = client.post("/api/projects", json={"message": "Teach me about the government of Iran"}).json()
+    assert result["declined"] is True and result["message"] == decline["message"]
+
+
+def test_a_text_reply_is_logged_clearly(tmp_path):
+    import io
+    log = io.StringIO()
+    texts = ["Sure, happy to help you learn that!", "Let's get started then."]
+    service, client = dev_service(tmp_path, [completion(content=t) for t in texts], echo=log)
+    result = client.post("/api/projects", json={"message": "Teach me reinforcement learning"}).json()
+    assert "still invalid after one correction" in result["error"]
+    printed = log.getvalue()
+    assert "✗" in printed and "model replied with text instead: Sure, happy to help" in printed
+    assert "the reply was plain text" in printed and "finish=stop" in printed and "1 in / 1 out tokens" in printed
+    assert "dev-token" not in printed
+    lines = (tmp_path / "logs" / "trace.jsonl").read_text().splitlines()
+    responses = [json.loads(line) for line in lines if '"model_response"' in line]
+    assert responses[0]["content"] == texts[0] and responses[0]["usage"] == {"input_tokens": 1, "output_tokens": 1}

@@ -8,6 +8,7 @@ One learner per process (one visitor), so a single lock serializes operations.
 from __future__ import annotations
 
 import sqlite3
+import sys
 import threading
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
@@ -95,11 +96,17 @@ class LearningService:
         now_fn=None,
         source_transport=None,
         checkpointer=None,
+        echo_log: bool = False,
     ):
         self.settings = settings
         self.store = store
         self.broker = broker
-        self.trace = Trace()
+        hosted = settings.mode is Mode.HOSTED
+        self.trace = Trace(
+            log_path=None if hosted else settings.local_data_dir / "logs" / "trace.jsonl",
+            echo=sys.stderr if echo_log else None,
+            echo_content=not hosted,  # learner text stays out of hosted platform logs
+        )
         self.budget = Budget(settings.max_model_requests_per_visit)
         self.source_transport = source_transport
         self._now_fn = now_fn or (lambda: datetime.now(UTC))

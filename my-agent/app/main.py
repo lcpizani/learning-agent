@@ -77,7 +77,7 @@ def build_service(settings: Settings) -> LearningService:
         broker = BrokerClient(settings)
         boot = broker.bootstrap()
         store = BrokerStore(broker.http, schema=boot.storage_schema, limit_bytes=boot.visitor_bytes)
-        return LearningService(settings, store, broker=broker)
+        return LearningService(settings, store, broker=broker, echo_log=True)
     from app.store.sqlite_store import SqliteStore
 
     store = SqliteStore(settings.local_data_dir / "records.sqlite")
@@ -86,7 +86,7 @@ def build_service(settings: Settings) -> LearningService:
         from app.broker import BrokerClient
 
         broker = BrokerClient(settings)
-    return LearningService(settings, store, broker=broker)
+    return LearningService(settings, store, broker=broker, echo_log=True)
 
 
 def create_app(settings: Settings, service: LearningService | None = None) -> FastAPI:
@@ -245,6 +245,8 @@ def main() -> None:
     except ConfigError as error:
         sys.exit(f"Learning Agent: {error}")
     print(f"Learning Agent in {settings.mode} mode on http://0.0.0.0:{settings.port}", flush=True)
+    if settings.mode is not Mode.HOSTED:
+        print(f"Model calls, tool calls and errors print below; full detail goes to {settings.local_data_dir / 'logs' / 'trace.jsonl'}", flush=True)
     uvicorn.run(create_app(settings), host="0.0.0.0", port=settings.port, log_level="warning")
 
 

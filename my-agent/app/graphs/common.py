@@ -95,24 +95,57 @@ def _model_for(rt: Runtime, project_id: str) -> BaseChatModel:
         raise AgentFailure(str(error)) from error
 
 
+def _json_in_text(text: str) -> Any:
+    """The JSON object in a plain-text reply, with or without a ``` fence; None if there is none."""
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end <= start:
+        return None
+    try:
+        return json.loads(text[start:end + 1])
+    except ValueError:
+        return None
+
+
 def _structured(model: BaseChatModel, schema: type[T]) -> Runnable:
     """Offer the schema as a tool with tool_choice "auto" and parse the call here.
 
     Forcing a named tool is refused by reasoning models such as Claude with thinking on,
-    so the model is asked, not forced; a missing call gets the usual one correction.
+    so the model is asked, not forced. Some models answer with the JSON as text instead
+    of a tool call; that is accepted when it validates. Otherwise the usual one correction follows.
     """
     bound = model.bind_tools([schema], tool_choice="auto")
 
     def parse(message: AIMessage) -> dict[str, Any]:
         calls = [c for c in message.tool_calls if c["name"] == schema.__name__]
-        if not calls:
-            return {"raw": message, "parsed": None, "parsing_error": None}
+        broken = [c for c in message.invalid_tool_calls if c.get("name") == schema.__name__]
+        if calls:
+            candidate = calls[0]["args"]
+        elif broken:
+            return {"raw": message, "parsed": None,
+                    "parsing_error": f"the {schema.__name__} arguments were not valid JSON ({broken[0].get('error') or 'unreadable'})"}
+        else:
+            candidate = _json_in_text(str(message.content))
+            if candidate is None:
+                return {"raw": message, "parsed": None, "parsing_error": None}
         try:
-            return {"raw": message, "parsed": schema.model_validate(calls[0]["args"]), "parsing_error": None}
+            return {"raw": message, "parsed": schema.model_validate(candidate), "parsing_error": None}
         except ValidationError as error:
             return {"raw": message, "parsed": None, "parsing_error": error}
 
     return bound | RunnableLambda(parse)
+
+
+def reply_details(message: Any) -> dict[str, Any]:
+    """What the model actually sent back, for the trace and the server log."""
+    if not isinstance(message, AIMessage):
+        return {}
+    details: dict[str, Any] = {"finish_reason": message.response_metadata.get("finish_reason")}
+    if message.usage_metadata:
+        details["usage"] = {k: message.usage_metadata.get(k) for k in ("input_tokens", "output_tokens")}
+    if message.invalid_tool_calls:
+        details["invalid_tool_calls"] = [{"name": c.get("name"), "error": c.get("error"), "args": str(c.get("args"))[:500]}
+                                         for c in message.invalid_tool_calls]
+    return details
 
 
 def call_structured(
@@ -138,13 +171,16 @@ def call_structured(
         if result.get("parsing_error") is not None:
             errors = [f"The output did not match {schema.__name__}: {result['parsing_error']}"]
         elif parsed is None:
-            errors = [f"No {schema.__name__} was returned. Call the {schema.__name__} tool with your answer."]
+            said = "plain text" if str(getattr(raw, "content", "")).strip() else "empty"
+            errors = [f"No {schema.__name__} was returned: the reply was {said}. Do not answer in text; "
+                      f"call the {schema.__name__} tool, putting your message to the learner in its fields."]
         else:
             errors = validate(parsed) if validate else []
         rt.trace.record(
             "model_response", project_id=project_id, role=role, purpose=purpose, attempt=attempt,
             output=parsed.model_dump(mode="json") if parsed is not None else None,
-            errors=errors, scripted=rt.scripted,
+            content=str(getattr(raw, "content", ""))[:MESSAGE_PREVIEW] if parsed is None else None,
+            errors=errors, scripted=rt.scripted, **reply_details(raw),
         )
         if not errors:
             return parsed
@@ -185,7 +221,7 @@ def run_tools(
         rt.trace.record("model_response", project_id=project_id, role=role, purpose=purpose,
                         content=str(response.content)[:MESSAGE_PREVIEW],
                         tool_calls=[{"name": c["name"], "args": c["args"]} for c in response.tool_calls],
-                        scripted=rt.scripted)
+                        scripted=rt.scripted, **reply_details(response))
         transcript.append(response)
         added.append(response)
         if not response.tool_calls:

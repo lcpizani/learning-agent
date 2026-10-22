@@ -55,6 +55,14 @@ or share `.env`.
 uv run --locked --env-file .env python -m app.main
 ```
 
+### Logs
+
+The server terminal prints one line per model call, tool call and failure,
+with token counts. A failed structured call also shows what the model sent
+back instead. Every event, with the full prompts, is appended to
+`.local/data/logs/trace.jsonl` (private, never packaged). The Trace tab shows
+the same events in the browser.
+
 ### Test
 
 ```sh

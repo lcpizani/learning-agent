@@ -480,9 +480,12 @@ class RadarTriage(Model):
 
 
 class ChatTurn(Model):
-    reply: str
-    change_set: list[Operation] = []
+    reply: str = Field(description="Your message to the learner. Never say a change is already made; the application posts the result.")
+    change_set: list[Operation] = Field(default=[], description="A few precise edits to the accepted plan, proposed for approval")
     reason: str = ""
+    rebuild: str = Field(default="", description=(
+        "Only when the learner wants a different plan rather than a few edits: what they want, in their words. "
+        "The application rebuilds the whole plan and proposes it. Leave empty otherwise."))
 
 
 class JournalWrite(Model):

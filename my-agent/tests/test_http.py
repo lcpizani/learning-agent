@@ -211,3 +211,29 @@ def test_history_needs_a_plan(env):
     client, _, _ = env
     project_id = start_project(client)["project_id"]
     assert client.get(f"/api/projects/{project_id}/history").status_code == 409
+
+
+def test_asking_in_chat_rebuilds_a_plan_not_accepted_yet(env):
+    client, service, _ = env
+    project_id = start_project(client)["project_id"]
+    project = finish_intake(client, project_id)
+    first = project["proposals"][0]["id"]
+    assert client.post("/api/chat", json={"project_id": project_id, "message": "Can you make it more hands-on, less theory?"}).status_code == 200
+    project = client.get("/api/state", params={"project_id": project_id}).json()["project"]
+    [proposal] = project["proposals"]
+    assert proposal["id"] != first and proposal["draft"]["modules"]
+    texts = [m["text"] for m in project["session"]["messages"][-3:]]
+    assert any("rebuild the plan" in t for t in texts) and "Your plan is ready" in texts[-1]
+    history = client.get(f"/api/projects/{project_id}/history").json()
+    assert history["dismissed"][0]["dismissal_reason"].startswith("replaced by a rebuilt plan")
+    request = [e for e in service.trace.since(0) if e["kind"] == "model_request" and e["purpose"] == "plan.draft"][-1]
+    assert "More hands-on coding" in str(request["messages"])
+
+
+def test_chat_context_shows_the_plan_not_accepted_yet(env):
+    client, service, _ = env
+    project_id = start_project(client)["project_id"]
+    finish_intake(client, project_id)
+    client.post("/api/chat", json={"project_id": project_id, "message": "What is the Bellman equation?"})
+    chat = [e for e in service.trace.since(0) if e["kind"] == "model_request" and e["purpose"] == "chat"][-1]
+    assert "Proposed plan, NOT accepted yet" in str(chat["messages"])

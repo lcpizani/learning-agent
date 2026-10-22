@@ -375,8 +375,25 @@ class LearningService:
             turn = call_structured(self.runtime(), project_id=project.id, role="planner", purpose="chat",
                                    skills=["planner-core"], context=context, messages=messages, schema=ChatTurn)
         self.say(project, "planner", turn.reply)
-        if turn.change_set and plan and plan.versions:
+        rebuild = turn.rebuild.strip()
+        if plan and not plan.versions and turn.change_set and not rebuild:
+            rebuild = turn.reason or message  # edits to a plan not accepted yet: rebuild the proposal with them
+        if rebuild and plan and not plan.versions:
+            self.rebuild_proposed_plan(project, plan, rebuild)
+        elif rebuild and plan:
+            self.say(project, "system", "Your plan is already accepted, so it can't be rebuilt from scratch here. "
+                     "Ask for the changes you want and I'll propose them, or use Restart to build a new plan.", "notice")
+        elif turn.change_set and plan and plan.versions:
             self.route_change(project, plan, turn.change_set, trigger="learner", reason=turn.reason or message)
+
+    def rebuild_proposed_plan(self, project: Project, plan: Plan, reason: str) -> None:
+        """Replace a plan proposal that is not accepted yet: dismiss it with the reason, then build again."""
+        for proposal in versions.pending(plan):
+            if proposal.draft is not None:
+                versions.dismiss(plan, proposal.id, f"replaced by a rebuilt plan: {reason}")
+                self.trace.record("proposal_dismissed", project_id=project.id, proposal_id=proposal.id, reason="rebuilt")
+        self.build_plan(project, plan, request=f"Rebuild the plan. The learner asked for this change: {reason}",
+                        keep=_learner_keep(plan))
 
     def chat_context(self, project: Project, plan: Plan | None) -> str:
         lines = [f"Today is {self.today().isoformat()}."]
@@ -390,6 +407,12 @@ class LearningService:
             lines.append("Learner patterns: " + "; ".join(p.text for p in patterns))
         if plan:
             lines.append("Profile:\n" + plan.profile.model_dump_json())
+            proposed = [p for p in versions.pending(plan) if p.draft is not None]
+            if not plan.versions and proposed:
+                lines.append("Proposed plan, NOT accepted yet (the learner is still deciding):\n"
+                             + proposed[-1].draft.model_dump_json()
+                             + "\nIf the learner wants it different, put what they want in rebuild; the application "
+                               "rebuilds and proposes it. Until then nothing has changed.")
             if plan.versions:
                 content = plan.versions[-1].content
                 lines.append("Current plan:\n" + content.model_dump_json())
@@ -1083,8 +1106,7 @@ class LearningService:
             versions.dismiss(plan, drafts[-1].id, reason)
             self.say(project, "learner", f"I'd like a different plan: {reason}")
             self.say(project, "planner", "Thanks for telling me. I'll rebuild the plan with that in mind.")
-            self.build_plan(project, plan, request=f"Rebuild the plan. The learner rejected the previous one because: {reason}",
-                            keep=_learner_keep(plan))
+            self.rebuild_proposed_plan(project, plan, reason)
             self.save_project(project)
             return {"ok": True}
 

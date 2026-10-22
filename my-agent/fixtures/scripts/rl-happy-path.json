@@ -517,6 +517,22 @@
       }
      },
      {
+      "if_any": [
+       "different plan",
+       "rebuild",
+       "hands-on",
+       "less theory"
+      ],
+      "reply": {
+       "structured": {
+        "reply": "Understood: more hands-on coding and less theory. I'll rebuild the plan around that and propose it here.",
+        "change_set": [],
+        "reason": "",
+        "rebuild": "More hands-on coding, less theory"
+       }
+      }
+     },
+     {
       "reply": {
        "structured": {
         "reply": "Good question. The Bellman equation says a state's value is the reward you get now plus the discounted value of where you land next. Want a worked example in our next session?",

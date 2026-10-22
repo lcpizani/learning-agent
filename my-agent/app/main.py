@@ -132,6 +132,10 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
     def create_project(body: NewProject) -> dict:
         return svc().create_project(body.message)
 
+    @app.post("/api/projects/{project_id}/intake")
+    def intake(project_id: str, body: dict[str, Any]) -> dict:
+        return svc().submit_intake(project_id, body)
+
     @app.post("/api/chat")
     def chat(body: ChatBody) -> dict:
         return svc().chat(body.project_id, body.message)

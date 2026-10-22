@@ -237,6 +237,7 @@ class Learner(Model):
     settings: LearnerSettings = LearnerSettings()
     projects: list[ProjectIndexEntry] = []
     clock_offset_days: int = 0
+    intake_defaults: IntakeAnswers | None = None  # the last form, to prefill the next one
 
 
 # Plan
@@ -255,6 +256,25 @@ class Profile(Model):
     start_date: date
     session_days: list[Weekday] = Field(min_length=1)
     session_minutes: int = Field(ge=10, le=480)
+
+
+class IntakeAnswers(Model):
+    """The intake form as the learner filled it in. Kept on the plan, and as the defaults for the next form."""
+    topic: str = Field(min_length=1, max_length=300)
+    interests: str = Field(default="", max_length=2000)
+    goal: str = Field(min_length=1, max_length=2000)
+    focus: Focus
+    prior_knowledge: str = Field(default="", max_length=2000)
+    timeframe_weeks: int = Field(ge=1, le=52)
+    session_days: list[Weekday] = Field(min_length=1)
+    session_minutes: int = Field(ge=10, le=480)
+    start_date: date
+    preset: Preset
+    notes: str = Field(default="", max_length=2000)
+
+    @property
+    def weekly_hours(self) -> float:
+        return round(len(set(self.session_days)) * self.session_minutes / 60, 2)
 
 
 class PlanVersion(Model):
@@ -325,6 +345,7 @@ class Plan(Model):
     parent_plan_id: str | None = None
     state: PlanState = "draft"
     profile: Profile
+    intake: IntakeAnswers | None = None  # the form answers this plan was built from
     versions: list[PlanVersion] = []
     proposals: list[Proposal] = []
     checkins: list[CheckIn] = []
@@ -405,11 +426,18 @@ class ProposedRules(Model):
     custom: list[CustomRule] = []
 
 
-class IntakeTurn(Model):
-    reply: str = Field(description="The next question, one at a time; or a short wrap-up when done")
-    done: bool = False
-    profile: Profile | None = None
-    proposed_rules: ProposedRules | None = None
+class IntakeReading(Model):
+    """The planner's reading of the intake form. Schedule, focus and rules come from the form itself."""
+    topic: str = Field(description="A short title for what they will learn, such as 'History of European football'")
+    breadth: Literal["broad", "specific"] = Field(description="broad when the topic is a whole field")
+    subtopics: list[str] = Field(default=[], description=(
+        "For a broad topic: the parts the plan covers, from their interests, or a sensible overview when they named none"))
+    level: Level = Field(description="Judged from what they already know, not only from how they describe themselves")
+    prior_knowledge: str = Field(description="One sentence on what they already know")
+    goal: str = Field(description="One sentence: what they want to be able to do at the end")
+    reply: str = Field(description=(
+        "To the learner: a short summary of how you read their answers, any assumption you made, "
+        "and that you are now researching their plan"))
 
 
 class DraftResource(Model):

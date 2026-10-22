@@ -7,6 +7,7 @@ One learner per process (one visitor), so a single lock serializes operations.
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 import sys
@@ -18,7 +19,6 @@ from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
 from langgraph.checkpoint.memory import InMemorySaver
-from langgraph.types import Command
 from pydantic import TypeAdapter
 
 from app.broker import BrokerClient
@@ -36,7 +36,8 @@ from app.graphs import endings as endings_graph
 from app.graphs import journal as journal_graph
 from app.graphs import radar as radar_graph
 from app.graphs import mastery as mastery_graph
-from app.graphs.intake import build_intake_graph
+from app.domain.scope import decline_message
+from app.graphs import intake as intake_graph
 from app.graphs.plan_build import run_plan_build
 from app.schemas import (
     ApprovalRules,
@@ -50,6 +51,7 @@ from app.schemas import (
     Pattern,
     ExtendModule,
     ExtendPlan,
+    IntakeAnswers,
     MasteryCheckSpec,
     MasteryResult,
     Learner,
@@ -70,6 +72,10 @@ from app.tools.registry import ToolBox
 from app.trace import Trace
 
 OPS = TypeAdapter(list[Operation])
+INTAKE_OPENING = ("Great, let's set up your plan. Answer the questions below, then press Build my plan: "
+                  "I'll read your answers together and research real sources for you.")
+DERIVED_OPENING = ("Let's set up the more focused plan. I've filled in your answers from the last one; "
+                   "change what's different, then press Build my plan.")
 MAX_SESSION_MESSAGES = 200
 IDLE_SESSION = timedelta(minutes=30)
 JOURNAL_IN_CONTEXT = 3
@@ -275,35 +281,63 @@ class LearningService:
             project = Project(id=uuid4().hex[:10], title=message[:80], last_learner_activity_at=now, created_at=now)
             if self.settings.scripted:
                 self._scripts[project.id] = Script.load(scenario_for(message))
-            session = self.new_session(project, "intake")
-            self.say(project, "learner", message, "intake")
             try:
-                result = build_intake_graph(self.runtime()).invoke(
-                    {"project_id": project.id, "first_message": message}, self.thread(project)
-                )
+                decision = intake_graph.check_scope(self.runtime(), project_id=project.id, message=message)
             except (AgentFailure, BudgetExhausted) as error:
                 return {"declined": False, "error": str(error), "project_id": None}
-            if result.get("declined"):
+            if not decision.in_scope:
                 # Out of scope: no project is kept, only the decline.
-                return {"declined": True, "message": result["decline_message"], "project_id": None}
+                return {"declined": True, "message": decline_message(decision), "project_id": None}
             project.title = _title(message)
-            self._after_intake_step(project, result)
+            session = self.new_session(project, "intake", topic=message)
+            self.say(project, "learner", message, "intake")
+            self.say(project, "planner", INTAKE_OPENING, "intake")
             self.save_project(project)
             return {"declined": False, "project_id": project.id, "session_id": session.id}
 
-    def _after_intake_step(self, project: Project, result: dict) -> None:
-        self.say(project, "planner", result["reply"], "intake")
-        if not result.get("done"):
+    def submit_intake(self, project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+        """The learner sent the intake form: read it, then build the plan."""
+        answers = IntakeAnswers.model_validate(body)
+        with self.locked():
+            project = self.begin(project_id)
+            if not project.session or project.session.flow != "intake":
+                raise ServiceError("There is no interview waiting for answers.", 409)
+            found = intake_graph.problems(answers, self.today())
+            if found:
+                raise ServiceError(" ".join(found))
+            project.session.context["answers"] = answers.model_dump_json()
+            self.say(project, "learner", intake_graph.transcript(answers), "intake")
+            self._read_intake(project, answers)
+            self.save_project(project)
+            return {"ok": True}
+
+    def _read_intake(self, project: Project, answers: IntakeAnswers) -> None:
+        parent_id = project.session.context.get("parent_plan_id")
+        parent = project.plans[parent_id] if parent_id else None
+        try:
+            profile, reply = intake_graph.read_answers(self.runtime(), project_id=project.id, answers=answers,
+                                                       derived_from=parent.profile if parent else None)
+        except BudgetExhausted:
+            self.say(project, "planner", ALLOWANCE_MESSAGE, "notice")
             return
-        profile = Profile.model_validate(result["profile"])
-        rules_ = ProposedRules.model_validate(result["proposed_rules"])
+        except AgentFailure as error:
+            self.trace.record("run_failed", project_id=project.id, purpose="intake.profile", error=str(error))
+            self.say(project, "planner", f"I couldn't read your answers this time: {error} They are saved; "
+                                         "press Retry to try again.", "notice")
+            self.mark_retry(project, "intake")
+            return
+        self._finish_intake(project, profile, answers, reply)
+
+    def _finish_intake(self, project: Project, profile: Profile, answers: IntakeAnswers, reply: str) -> None:
+        self.say(project, "planner", reply, "intake")
         learner = self.load_learner()
-        if not project.plans:  # the first plan's intake proposes the learner's rules
-            learner.approval_rules = ApprovalRules(preset=rules_.preset, custom=rules_.custom)
-            self.save_learner(learner)
-            label = rules.PRESET_LABELS.get(rules_.preset or "", "custom rules")
+        learner.intake_defaults = answers
+        if learner.approval_rules.preset != answers.preset:  # the rules are for all plans; custom rules stay
+            learner.approval_rules = ApprovalRules(preset=answers.preset, custom=learner.approval_rules.custom)
+            label = rules.PRESET_LABELS.get(answers.preset, "custom rules")
             self.say(project, "system", f"Approval rules set to “{label}”. You can change them in Settings.", "notice")
-        plan = Plan(id=f"plan-{uuid4().hex[:8]}", project_id=project.id, profile=profile,
+        self.save_learner(learner)
+        plan = Plan(id=f"plan-{uuid4().hex[:8]}", project_id=project.id, profile=profile, intake=answers,
                     parent_plan_id=project.session.context.get("parent_plan_id"))
         project.plans[plan.id] = plan
         project.plan_ids.append(plan.id)
@@ -314,7 +348,10 @@ class LearningService:
         if plan.parent_plan_id:
             parent = project.plans[plan.parent_plan_id]
             keep = [{"module": m.title, "known": True} for m in self.completed_modules(parent)] + _learner_keep(parent)
-        self.build_plan(project, plan, request=project.session.context.get("request", "The learner's first plan."), keep=keep)
+        request = project.session.context.get("request", "The learner's first plan.")
+        if answers.notes.strip():
+            request += f" The learner's notes from the intake form: {answers.notes.strip()}"
+        self.build_plan(project, plan, request=request, keep=keep)
 
     def build_plan(self, project: Project, plan: Plan, *, request: str, keep: list[dict] | None = None) -> None:
         self.new_session(project, "chat")
@@ -382,7 +419,9 @@ class LearningService:
                 raise ServiceError("There is nothing to retry.", 409)
             message, request = ctx.pop("retry_message", ""), ctx.pop("retry_request", "")
             try:
-                if kind == "plan":
+                if kind == "intake":
+                    self._read_intake(project, IntakeAnswers.model_validate_json(ctx["answers"]))
+                elif kind == "plan":
                     plan = self.plan_of(project)
                     keep = _learner_keep(plan) if plan.versions else None
                     self.build_plan(project, plan, request=request or "The learner's plan.", keep=keep)
@@ -408,8 +447,8 @@ class LearningService:
             return {"title": title}
 
     def _chat_intake(self, project: Project, message: str) -> None:
-        result = build_intake_graph(self.runtime()).invoke(Command(resume=message), self.thread(project))
-        self._after_intake_step(project, result)
+        self.say(project, "system", "Answer the questions above and press Build my plan; I'll read everything at once.",
+                 "notice")
 
     def _chat_chat(self, project: Project, message: str) -> None:
         plan = project.plans.get(project.active_plan_id) if project.active_plan_id else None
@@ -807,7 +846,7 @@ class LearningService:
         if project.session is None:
             return []
         return [(m.role, m.text) for m in project.session.messages
-                if m.role in ("learner", "planner") and m.at >= project.session.started_at]
+                if m.role in ("learner", "planner") and m.kind != "intake" and m.at >= project.session.started_at]
 
     def _end_session(self, project: Project, reason: str) -> JournalEntry | None:
         """Write the journal entry and update patterns, then start a fresh, empty chat."""
@@ -969,26 +1008,48 @@ class LearningService:
             parent = self.plan_of(project)
             if not parent.versions:
                 raise ServiceError("Accept a plan before deriving a new one.", 409)
-            project.awaiting = None
-            self.new_session(project, "intake", parent_plan_id=parent.id,
-                             request="A derived plan: go deeper. Keep the completed modules as known.")
-            self.say(project, "learner", message, "intake")
             try:
-                result = build_intake_graph(self.runtime()).invoke(
-                    {"project_id": project.id, "first_message": message,
-                     "derived_from": parent.profile.model_dump(mode="json")}, self.thread(project))
+                decision = intake_graph.check_scope(self.runtime(), project_id=project.id, message=message)
             except (AgentFailure, BudgetExhausted) as error:
-                self.new_session(project, "chat")
                 self.say(project, "planner", f"I couldn't start the new plan: {error}", "notice")
                 self.save_project(project)
                 return {"ok": False}
-            if result.get("declined"):
-                self.new_session(project, "chat")
-                self.say(project, "planner", result["decline_message"])
-            else:
-                self._after_intake_step(project, result)
+            if not decision.in_scope:
+                self.say(project, "learner", message)
+                self.say(project, "planner", decline_message(decision))
+                self.save_project(project)
+                return {"ok": True, "declined": True}
+            project.awaiting = None
+            self.new_session(project, "intake", parent_plan_id=parent.id, topic=parent.profile.topic, interests=message,
+                             request="A derived plan: go deeper. Keep the completed modules as known.")
+            self.say(project, "learner", message, "intake")
+            self.say(project, "planner", DERIVED_OPENING, "intake")
             self.save_project(project)
-            return {"ok": True, "declined": bool(result.get("declined"))}
+            return {"ok": True, "declined": False}
+
+    def intake_form(self, project: Project, learner: Learner) -> dict[str, Any]:
+        """The answers the form opens with: what was sent before, else the last plan's schedule and rules."""
+        ctx = project.session.context
+        if ctx.get("answers"):  # sent, but not read yet (Retry is offered): show what they sent
+            return {"answers": json.loads(ctx["answers"]), "sent": True}
+        parent = project.plans.get(ctx.get("parent_plan_id", ""))
+        answers: dict[str, Any] = {
+            "topic": ctx.get("topic", project.title), "interests": ctx.get("interests", ""), "goal": "", "focus": None,
+            "prior_knowledge": "", "timeframe_weeks": 6, "session_days": [], "session_minutes": 60,
+            "start_date": (self.today() + timedelta(days=1)).isoformat(),
+            "preset": learner.approval_rules.preset or "small_stuff", "notes": "",
+        }
+        base = parent.intake if parent and parent.intake else learner.intake_defaults
+        if base:
+            answers.update(timeframe_weeks=base.timeframe_weeks, session_days=base.session_days,
+                           session_minutes=base.session_minutes)
+            if parent:  # the same learner and field: what they know and why carry over
+                answers.update(goal=base.goal, focus=base.focus, prior_knowledge=base.prior_knowledge)
+        elif parent:
+            p = parent.profile
+            answers.update(goal=p.goal, focus=p.focus, prior_knowledge=p.prior_knowledge, timeframe_weeks=p.timeframe_weeks,
+                           session_days=p.session_days, session_minutes=p.session_minutes)
+        return {"answers": answers, "sent": False}
 
     def completed_modules(self, plan: Plan) -> list[Module]:
         passed = {r.module_id for r in plan.mastery_results if r.verdict == "pass"}
@@ -1320,11 +1381,13 @@ class LearningService:
                     "preset_label": rules.PRESET_LABELS.get(learner.approval_rules.preset or "", "Custom rules"),
                 },
                 "projects": [self.project_summary(p) for p in projects],
-                "project": self.project_view(chosen) if chosen else None,
+                "project": self.project_view(chosen, learner) if chosen else None,
+                "intake_questions": {"questions": intake_graph.QUESTIONS, "focus": intake_graph.FOCUS_CHOICES,
+                                     "preset": intake_graph.PRESET_CHOICES},
                 "trace_seq": self.trace.last_seq,
             }
 
-    def project_view(self, project: Project) -> dict[str, Any]:
+    def project_view(self, project: Project, learner: Learner | None = None) -> dict[str, Any]:
         plan = project.plans.get(project.active_plan_id) if project.active_plan_id else None
         view: dict[str, Any] = {
             "id": project.id, "title": project.title, "state": project.state, "tracking_on": project.tracking_on,
@@ -1334,6 +1397,8 @@ class LearningService:
             "recent_notifications": [n.model_dump(mode="json") for n in notifications.recent(project)],
             "retry": (project.session.context.get("retry") if project.session else None),
             "plan": None, "proposals": [], "items": {},
+            "intake": self.intake_form(project, learner or self.load_learner())
+            if project.session and project.session.flow == "intake" else None,
         }
         if plan is None:
             return view
@@ -1346,6 +1411,7 @@ class LearningService:
             "mastery_results": [r.model_dump(mode="json") for r in plan.mastery_results],
             "checkins": [c.model_dump(mode="json") for c in plan.checkins[-20:]],
             "parent_plan_id": plan.parent_plan_id,
+            "intake": plan.intake.model_dump(mode="json") if plan.intake else None,
         }
         for proposal in versions.pending(plan):
             entry = proposal.model_dump(mode="json")

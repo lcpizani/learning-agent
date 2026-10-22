@@ -384,6 +384,7 @@ class Project(Model):
     session: ChatSession | None = None
     paused_toggles: dict[str, bool] | None = None
     awaiting: Literal["updates_choice", "ending_choice"] | None = None
+    renamed: bool = False  # the learner chose the title; plan builds keep it
     created_at: datetime
 
 

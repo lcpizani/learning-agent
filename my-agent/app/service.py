@@ -254,7 +254,7 @@ class LearningService:
         project.plans[plan.id] = plan
         project.plan_ids.append(plan.id)
         project.active_plan_id = plan.id
-        if not plan.parent_plan_id:
+        if not plan.parent_plan_id and not project.renamed:
             project.title = profile.topic
         keep = None
         if plan.parent_plan_id:
@@ -273,7 +273,8 @@ class LearningService:
         except AgentFailure as error:
             self.trace.record("run_failed", project_id=project.id, purpose="plan.build", error=str(error))
             self.say(project, "planner", f"I couldn't finish the plan this time: {error} Your answers are saved; "
-                                         "ask me to try again in the chat.", "notice")
+                                         "press Retry to try again.", "notice")
+            self.mark_retry(project, "plan", request=request)
             return
         plan.review_log.extend(ReviewRound.model_validate(r) for r in result["review_log"])
         content = PlanContent.model_validate(result["content"])
@@ -309,8 +310,48 @@ class LearningService:
             except AgentFailure as error:
                 self.trace.record("run_failed", project_id=project.id, purpose=f"chat.{flow}", error=str(error))
                 self.say(project, "planner", f"Something went wrong on my side: {error} Nothing in your plan changed.", "notice")
+                self.mark_retry(project, "chat", message=message)
             self.save_project(project)
             return {"ok": True}
+
+    def mark_retry(self, project: Project, kind: str, **values: str) -> None:
+        if project.session is not None:
+            project.session.context.update({"retry": kind, **{f"retry_{k}": v for k, v in values.items()}})
+
+    def retry(self, project_id: str) -> dict[str, Any]:
+        """Run a failed step again: the last chat turn, or the plan build."""
+        with self.locked():
+            project = self.begin(project_id)
+            ctx = project.session.context if project.session else {}
+            kind = ctx.pop("retry", None)
+            if kind is None:
+                raise ServiceError("There is nothing to retry.", 409)
+            message, request = ctx.pop("retry_message", ""), ctx.pop("retry_request", "")
+            try:
+                if kind == "plan":
+                    plan = self.plan_of(project)
+                    keep = _learner_keep(plan) if plan.versions else None
+                    self.build_plan(project, plan, request=request or "The learner's plan.", keep=keep)
+                else:
+                    getattr(self, f"_chat_{project.session.flow}")(project, message)
+            except BudgetExhausted:
+                self.say(project, "planner", ALLOWANCE_MESSAGE, "notice")
+            except AgentFailure as error:
+                self.trace.record("run_failed", project_id=project.id, purpose=f"retry.{kind}", error=str(error))
+                self.say(project, "planner", f"That still didn't work: {error}", "notice")
+                self.mark_retry(project, kind, message=message, request=request)
+            self.save_project(project)
+            return {"ok": True}
+
+    def rename(self, project_id: str, title: str) -> dict[str, Any]:
+        title = " ".join((title or "").split())
+        if not title or len(title) > 80:
+            raise ServiceError("A plan name needs 1 to 80 characters.")
+        with self.locked():
+            project = self.begin(project_id)
+            project.title, project.renamed = title, True
+            self.save_project(project)
+            return {"title": title}
 
     def _chat_intake(self, project: Project, message: str) -> None:
         result = build_intake_graph(self.runtime()).invoke(Command(resume=message), self.thread(project))
@@ -374,6 +415,12 @@ class LearningService:
         ops = lifecycle.catch_up_ops(versions.current_content(plan), plan.profile, self.today())
         if not ops:
             return None
+        # The catch-up reschedules everything, so older pending date-only proposals would conflict with it.
+        for stale in versions.pending(plan):
+            if stale.draft is None and all(op.op in ("move_session", "extend_plan") for op in stale.change_set):
+                versions.dismiss(plan, stale.id, "replaced by the catch-up plan")
+                self.trace.record("proposal_dismissed", project_id=project.id, proposal_id=stale.id,
+                                  reason="replaced by the catch-up plan")
         try:
             outcome = self.route_change(project, plan, ops, trigger="catch_up",
                                         reason="Catch-up: move every remaining session forward from today.")
@@ -430,6 +477,7 @@ class LearningService:
         )
         slot = next(free_slots(versions.current_content(plan), plan.profile, after=self.today()), None)
         script_vars = {"session_id": session.id, "session_date": session.date.isoformat(), "module_title": module.title,
+                       "session_day": f"{session.date:%A, %b %-d}", "module_short": module.title.split(":")[0],
                        "module_id": module.id, "next_free_slot": (slot or self.today()).isoformat(),
                        "two_in_a_row": "yes" if self._previous_missed(plan, session_id) else "no",
                        "asked_why": (project.session.context.get("asked_why", "no") if project.session else "no")}
@@ -469,6 +517,7 @@ class LearningService:
             return
         checkin.answer = " / ".join(replies)
         checkin.outcome = result.outcome
+        notifications.mark_type_read(project, "checkin")  # answered: the question leaves the feed
         # Session status is tracking data on the current version; the plan's structure changes only by new versions.
         session.status = {"done": "done", "partial": "done", "not_done": "missed"}[result.outcome]
         self.say(project, "planner", result.reply, "checkin")
@@ -493,7 +542,7 @@ class LearningService:
     def trigger_mastery(self, project: Project, trigger: DueTrigger) -> None:
         plan = self.plan_of(project)
         module = self._module(plan, trigger.module_id)
-        with variables(module_id=module.id, module_title=module.title):
+        with variables(module_id=module.id, module_title=module.title, module_short=module.title.split(":")[0]):
             spec = mastery_graph.write_script(self.runtime(), project_id=project.id, profile=plan.profile,
                                               module=module, items=project.source_cache)
             opening = mastery_graph.deliver(self.runtime(), project_id=project.id, profile=plan.profile, spec=spec,
@@ -515,7 +564,8 @@ class LearningService:
         transcript = self._mastery_transcript(project)
         learner_turns = sum(1 for role, _ in transcript if role == "learner")
         learner_words = " ".join(text for role, text in transcript if role == "learner")
-        with variables(module_id=module.id, module_title=module.title, learner_message=learner_words):
+        with variables(module_id=module.id, module_title=module.title, module_short=module.title.split(":")[0],
+                       learner_message=learner_words):
             if learner_turns < spec.max_turns:
                 turn = mastery_graph.deliver(self.runtime(), project_id=project.id, profile=plan.profile, spec=spec,
                                              transcript=transcript)
@@ -579,6 +629,7 @@ class LearningService:
                         plan.checkins.append(CheckIn(id=f"c-{uuid4().hex[:8]}", session_id=session.id, asked_at=self.now(),
                                                      answer=self.CHECKBOX, outcome="done"))
                 if open_checkin in {s.id for s in module.sessions}:
+                    notifications.mark_type_read(project, "checkin")
                     self.new_session(project, "chat")
                     self.say(project, "system", f"Marked “{module.title}” done, so that check-in is answered.", "notice")
             else:
@@ -714,6 +765,7 @@ class LearningService:
     def trigger_silence(self, project: Project, trigger: DueTrigger) -> None:
         lifecycle.pause_for_silence(project)
         self.new_session(project, "chat")  # an unanswered check-in or check closes with the pause
+        notifications.mark_type_read(project, "checkin")
         self.say(project, "planner", lifecycle.GOODBYE, "notice")
         notifications.notify(project, "goodbye", lifecycle.GOODBYE, self.now())
 
@@ -889,8 +941,11 @@ class LearningService:
             added += outcome["outcome"] == "auto_applied"
             proposed += outcome["outcome"] == "proposal"
         if added or proposed:
-            notifications.notify(project, "radar", f"Radar found {added + proposed} new item(s): {added} added by your rules, "
-                                                   f"{proposed} waiting in Proposals.", self.now())
+            found = added + proposed
+            parts = [f"{added} added by your rules"] if added else []
+            parts += [f"{proposed} waiting in Proposals"] if proposed else []
+            notifications.notify(project, "radar", f"Found {found} new item{'s' if found != 1 else ''} for your plan: "
+                                                   + " and ".join(parts) + ".", self.now())
         return {"added": added, "proposed": proposed, "flagged": sorted(flagged)}
 
     def radar(self, project_id: str) -> dict[str, Any]:
@@ -944,7 +999,8 @@ class LearningService:
         if decision.auto:
             proposal, version = versions.auto_apply(plan, ops, rule=decision.rule, trigger=trigger, reason=reason,
                                                     now=now, reviewed=reviewed, today=self.today(), titles=titles)
-            notifications.notify(project, "auto_applied", f"{version.summary} (applied by your “{decision.rule}” rule).", now)
+            rule_names = " and ".join(f"“{rules.PRESET_LABELS.get(n, n)}”" for n in decision.rule.split("+"))
+            notifications.notify(project, "auto_applied", f"{version.summary} (applied by your {rule_names} rule).", now)
             return {"outcome": "auto_applied", "proposal_id": proposal.id, "version": version.number}
         proposal = versions.create_proposal(plan, trigger=trigger, reason=reason, now=now, change_set=ops, reviewed=reviewed)
         notifications.notify(project, "proposal", f"New proposal: {describe(ops, titles, before)}.", now)
@@ -1151,6 +1207,8 @@ class LearningService:
             "radar_on": project.radar_on, "radar_cadence": project.radar_cadence, "awaiting": project.awaiting,
             "session": project.session.model_dump(mode="json") if project.session else None,
             "notifications": [n.model_dump(mode="json") for n in notifications.unread(project)],
+            "recent_notifications": [n.model_dump(mode="json") for n in notifications.recent(project)],
+            "retry": (project.session.context.get("retry") if project.session else None),
             "plan": None, "proposals": [], "items": {},
         }
         if plan is None:
@@ -1159,6 +1217,7 @@ class LearningService:
         view["plan"] = {
             "id": plan.id, "state": plan.state, "profile": plan.profile.model_dump(mode="json"),
             "version": current.number if current else None,
+            "updated_at": current.created_at.isoformat() if current else None,
             "content": current.content.model_dump(mode="json") if current else None,
             "mastery_results": [r.model_dump(mode="json") for r in plan.mastery_results],
             "checkins": [c.model_dump(mode="json") for c in plan.checkins[-20:]],

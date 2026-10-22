@@ -18,6 +18,20 @@ def unread(project: Project) -> list[Notification]:
     return [n for n in project.notifications if not n.read]
 
 
+def mark_type_read(project: Project, type_: NotificationType) -> int:
+    """Close notifications of one type, such as a check-in question that was answered or superseded."""
+    count = 0
+    for notification in project.notifications:
+        if notification.type == type_ and not notification.read:
+            notification.read = True
+            count += 1
+    return count
+
+
+def recent(project: Project, limit: int = 40) -> list[Notification]:
+    return list(reversed(project.notifications[-limit:]))
+
+
 def mark_read(project: Project, ids: list[str] | None = None) -> int:
     count = 0
     for notification in project.notifications:

@@ -52,6 +52,10 @@ class DoneBody(BaseModel):
     done: bool
 
 
+class RenameBody(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
 class ExtendBody(BaseModel):
     weeks: int = Field(default=2, ge=1, le=26)
 
@@ -171,6 +175,14 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
     @app.post("/api/projects/{project_id}/modules/{module_id}/done")
     def module_done(project_id: str, module_id: str, body: DoneBody) -> dict:
         return svc().set_module_done(project_id, module_id, body.done)
+
+    @app.post("/api/projects/{project_id}/rename")
+    def rename(project_id: str, body: RenameBody) -> dict:
+        return svc().rename(project_id, body.title)
+
+    @app.post("/api/chat/retry")
+    def retry(body: ProjectRef) -> dict:
+        return svc().retry(body.project_id)
 
     @app.post("/api/projects/{project_id}/confident")
     def confident(project_id: str) -> dict:

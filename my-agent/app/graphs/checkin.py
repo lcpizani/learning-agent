@@ -22,7 +22,9 @@ SKILLS = ["planner-core", "planner-checkin"]
 def session_context(plan: Plan, module: Module, session: Session, *, today, previous_missed: bool, patterns: list[str]) -> str:
     lines = [
         f"Today is {today.isoformat()}.",
-        f"Session {session.id} of module {module.id} ({module.title}) was on {session.date.isoformat()} for {session.minutes} minutes.",
+        f"Session {session.id} of module {module.id} ({module.title}) was on {session.date:%A, %B %-d} "
+        f"({session.date.isoformat()}) for {session.minutes} minutes. Refer to dates in words, never as ISO dates, "
+        "and to the module by its short name.",
         "Resources: " + ", ".join(session.resource_ids),
     ]
     if session.moved_from:

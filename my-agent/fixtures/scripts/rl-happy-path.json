@@ -297,7 +297,7 @@
   "checkin.question": [
    {
     "structured": {
-     "message": "How did your ${module_title} session on ${session_date} go? Did you get it done?"
+     "message": "How did your ${module_short} session on ${session_day} go? Did you get it done?"
     }
    }
   ],
@@ -439,7 +439,7 @@
   "mastery.turn": [
    {
     "structured": {
-     "reply": "Time for a quick check on ${module_title}. Picture our journal club: here's an abstract claiming a new value-function method learns faster on Atari games. In your words, what is the paper's main claim?",
+     "reply": "Time for a quick check on ${module_short}. Picture our journal club: here's an abstract claiming a new value-function method learns faster on Atari games. In your words, what is the paper's main claim?",
      "done": false
     }
    },

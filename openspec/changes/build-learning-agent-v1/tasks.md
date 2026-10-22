@@ -129,3 +129,16 @@
 - [x] 13.2 Per-project summaries in GET /api/state (state, next session, progress, attention)
 - [x] 13.3 Home dashboard of all plans; clicking a plan opens its dashboard
 - [x] 13.4 Tests and a browser check; commit
+
+## 14. Design review fixes (owner request, Oct 21)
+
+- [x] 14.1 Plain-language change summaries and proposal cards (module titles, grouped moves, "See all N changes")
+- [x] 14.2 Demo group for Next day; toasts instead of a sticky banner; step-by-step progress while working; typing indicator
+- [x] 14.3 Calendar statuses in plain words, past empty weeks hidden, today marked, legend
+- [x] 14.4 Answered or superseded check-ins leave the feed; catch-up replaces older date-only proposals
+- [x] 14.5 Friendly dates and short module names in check-ins; plain notice labels grouped by day, with an Earlier section
+- [x] 14.6 Remove with Undo; "Finished" checkbox, with "Skip: I already know this" in a module menu; learner-only tags
+- [x] 14.7 Tabs: Plan, Chat, Proposals, Activity (Updates, History, What we've covered), Settings, Trace behind a developer toggle
+- [x] 14.8 Chat day dividers and flow labels; Retry after a failed step; settings save as you change them
+- [x] 14.9 Home cards with a title link and a menu (Rename); decline under the input; compact phone header; no overflow at 375 px
+- [x] 14.10 Tests (231) and a 43-check browser suite; commit

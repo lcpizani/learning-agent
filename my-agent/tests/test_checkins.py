@@ -50,7 +50,7 @@ def test_next_day_posts_a_checkin(env):
     project = state(client)
     assert project["session"]["flow"] == "checkin"
     question = project["session"]["messages"][-1]["text"]
-    assert "Foundations" in question and "2026-10-26" in question
+    assert question == "How did your Foundations session on Monday, Oct 26 go? Did you get it done?"
     assert [n["type"] for n in project["notifications"]][-1] == "checkin"
     assert client.get("/api/state").json()["simulated_date"] == "2026-10-27"
     assert any(e["kind"] == "trigger" and e["session_id"] == "m1-s1" for e in service.trace.since(0))

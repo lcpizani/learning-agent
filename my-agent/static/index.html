@@ -12,44 +12,44 @@
   <header class="top">
     <div class="brand">
       <span class="logo" aria-hidden="true">◐</span>
-      <div>
+      <div class="brand-text">
         <h1>Learning Agent</h1>
-        <p class="project-line"><span id="project-title">No project yet</span> <span id="project-state" class="chip" hidden></span></p>
+        <p class="project-line"><span id="project-title">All plans</span> <span id="project-state" class="chip" hidden></span></p>
       </div>
     </div>
     <div class="top-actions">
-      <span id="mode-badge" class="badge badge-scripted" hidden title="Model replies are scripted and sources are recorded. No real model is called.">Scripted fixture</span>
-      <span id="sim-date" class="badge badge-date" hidden></span>
-      <button id="next-day" class="button ghost" type="button" title="Advance the simulated clock one day and run due check-ins">Next day ›</button>
+      <span id="mode-badge" class="badge badge-scripted" hidden title="Model replies are scripted and sources are recorded. No real model is called."><span class="long">Scripted fixture</span><span class="short">Scripted</span></span>
+      <div class="demo" title="Demo controls: move the simulated clock to show check-ins and the radar">
+        <span class="demo-label">Demo</span>
+        <span id="sim-date" class="badge badge-date" hidden></span>
+        <button id="next-day" class="button small quiet" type="button">Next day ›</button>
+      </div>
     </div>
   </header>
 
-  <nav class="tabs" id="project-tabs" aria-label="Views" hidden>
+  <nav class="tabs" id="project-tabs" aria-label="Plan views" hidden>
     <button data-view="home" class="back">← All plans</button>
+    <button data-view="plan">Plan</button>
     <button data-view="chat">Chat</button>
-    <button data-view="plan">Plan &amp; calendar</button>
     <button data-view="proposals">Proposals <span class="count" id="count-proposals" hidden></span></button>
-    <button data-view="history">History</button>
-    <button data-view="journal">What we've covered</button>
-    <button data-view="away">While you were away <span class="count" id="count-away" hidden></span></button>
+    <button data-view="activity">Activity <span class="count" id="count-activity" hidden></span></button>
     <button data-view="settings">Settings</button>
     <button data-view="trace">Trace</button>
   </nav>
 
-  <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+  <div id="busy" class="busy" role="status" aria-live="polite" hidden><span></span></div>
 
   <main>
     <section id="view-home" class="view"></section>
-    <section id="view-chat" class="view"></section>
     <section id="view-plan" class="view"></section>
+    <section id="view-chat" class="view"></section>
     <section id="view-proposals" class="view"></section>
-    <section id="view-history" class="view"></section>
-    <section id="view-journal" class="view"></section>
-    <section id="view-away" class="view"></section>
+    <section id="view-activity" class="view"></section>
     <section id="view-settings" class="view"></section>
     <section id="view-trace" class="view"></section>
   </main>
 
+  <div id="toasts" class="toasts" aria-live="polite"></div>
   <footer class="foot">Montserrat is used under the SIL Open Font License.</footer>
   <script src="/static/app.js" defer></script>
 </body>

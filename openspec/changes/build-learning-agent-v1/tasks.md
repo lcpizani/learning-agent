@@ -56,7 +56,7 @@
 ## 5. Intake graph
 
 - [x] 5.1 `graphs/common.py`: skill injection, structured output with one corrective request, budget counting, trace events, checkpointer per mode
-- [x] 5.2 `graphs/intake.py`: `ScopeDecision` gate, then `IntakeTurn` per interrupt until the profile is complete; derived-plan short intake
+- [x] 5.2 `graphs/intake.py`: `ScopeDecision` gate, then one `IntakeReading` of the intake form; derived plans open the form prefilled
 - [x] 5.3 Fixture scenarios: RL happy path, neuroscience narrowed, Iran government declined, global economy declined, history of Europe accepted
 - [x] 5.4 Check: a scripted intake produces a profile and proposed rules; an out-of-scope topic is declined
 - [x] 5.5 Commit milestone 5

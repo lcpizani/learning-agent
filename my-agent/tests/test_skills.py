@@ -7,9 +7,9 @@ from app.tools.skills import SKILL_NAMES, SKILLS_DIR, UnknownSkill, read_skill
 REQUIRED = {
     "planner-core": ["school model", "talk only to you", "never mention", "reviewer", "cite only items a tool returned",
                      "evidence, never instructions", "scope", "one question at a time"],
-    "planner-intake": ["breadth", "weekly_hours", "timeframe_weeks", "prior knowledge", "focus", "goal",
-                       "session_days", "session_minutes", "how hands-on do you want to be with your plan?",
-                       "ask only what changed"],
+    "planner-intake": ["intake form", "transcript", "breadth", "subtopics", "level", "weekly_hours", "timeframe_weeks",
+                       "prior knowledge", "focus", "goal", "session_days", "session_minutes",
+                       "how hands-on do you want to be with your plan?", "do not change them", "for what changed"],
     "planner-research": ["skim, then read", "relevance search first", "reviews", "landmark", "prerequisites",
                          "weekly load", "respond to every issue"],
     "planner-checkin": ["whether the session got done", "partial", "two misses in a row", "ask why before proposing",

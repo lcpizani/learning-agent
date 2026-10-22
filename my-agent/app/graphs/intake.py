@@ -1,94 +1,122 @@
-"""Intake: the scope gate, then one question per turn until the profile is complete.
+"""Intake: the scope gate, then one reading of the intake form.
 
-    START -> scope -> ask <-> wait (interrupt for each answer) -> END
-    scope out of scope -> END with the decline message
+    first message -> scope (ScopeDecision) -> the learner fills in the form
+    form answers -> read (IntakeReading) -> Profile -> plan build
 
-The scope gate covers every new project and derived plan. A derived plan's
-interview asks only what changed.
+The form asks every question at once, so code always knows when the intake is
+complete. The planner reads the answers as an interview transcript and judges
+what needs judgment: breadth, subtopics and level. Schedule, focus and rules
+come from the form as the learner gave them.
+
+The scope gate covers every new project and derived plan.
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Any, TypedDict
+from datetime import date
 
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
-from langgraph.graph import END, START, StateGraph
-from langgraph.graph.message import add_messages
-from langgraph.types import interrupt
+from langchain_core.messages import HumanMessage
 
-from app.domain.scope import decline_message
 from app.graphs.common import Runtime, call_structured
-from app.schemas import IntakeTurn, ScopeDecision
+from app.schemas import IntakeAnswers, IntakeReading, Profile, ScopeDecision
+
+DAY_NAMES = {"mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday",
+             "sat": "Saturday", "sun": "Sunday"}
+FOCUS_CHOICES = {
+    "curiosity": "Explain it to a friend",
+    "research": "Read and critique research papers",
+    "industry": "Apply it at work",
+    "conversation": "Hold my own in a discussion",
+}
+PRESET_CHOICES = {
+    "ask_everything": "Ask me about every change",
+    "small_stuff": "Small stuff is fine (moving a session by a day, adding an optional resource)",
+    "hands_off": "Hands-off: everything except removing a module or extending the timeframe",
+}
+# The interview, in the planner's voice. The page shows these questions; the planner reads them with the answers.
+QUESTIONS = {
+    "topic": "What do you want to learn?",
+    "interests": "Which parts interest you most? Leave it empty if you want the whole field.",
+    "goal": "Why do you want to learn it?",
+    "focus": "What would you like to be able to do at the end?",
+    "prior_knowledge": "What do you already know about it?",
+    "timeframe_weeks": "For how many weeks?",
+    "session_days": "Which days can you study?",
+    "session_minutes": "How long is each session?",
+    "start_date": "When do you want to start?",
+    "preset": "How hands-on do you want to be with your plan?",
+    "notes": "Anything else I should know?",
+}
 
 
-class IntakeState(TypedDict, total=False):
-    project_id: str
-    first_message: str
-    derived_from: dict[str, Any] | None  # the parent profile, for a derived plan
-    planner_messages: Annotated[list[BaseMessage], add_messages]
-    declined: bool
-    decline_message: str
-    reply: str
-    profile: dict[str, Any] | None
-    proposed_rules: dict[str, Any] | None
-    done: bool
+def check_scope(rt: Runtime, *, project_id: str, message: str) -> ScopeDecision:
+    decision = call_structured(
+        rt, project_id=project_id, role="planner", purpose="intake.scope",
+        skills=["planner-core", "scope"], context=_today(rt),
+        messages=[HumanMessage(content=message)], schema=ScopeDecision,
+    )
+    rt.trace.record("scope_decision", project_id=project_id, **decision.model_dump())
+    return decision
 
 
-def _context(rt: Runtime, state: IntakeState) -> str:
+def transcript(answers: IntakeAnswers) -> str:
+    """The form as an interview: each question, then the learner's answer."""
+    shown = {
+        "focus": FOCUS_CHOICES[answers.focus],
+        "session_days": ", ".join(DAY_NAMES[d] for d in answers.session_days),
+        "session_minutes": f"{answers.session_minutes} minutes ({answers.weekly_hours:g} hours a week)",
+        "start_date": f"{answers.start_date.isoformat()} ({answers.start_date:%A})",
+        "preset": PRESET_CHOICES[answers.preset],
+        "timeframe_weeks": str(answers.timeframe_weeks),
+    }
+    lines = []
+    for field, question in QUESTIONS.items():
+        answer = shown.get(field, str(getattr(answers, field)).strip())
+        lines.append(f"Q: {question}\nA: {answer or '(no answer)'}")
+    return "\n\n".join(lines)
+
+
+def read_answers(rt: Runtime, *, project_id: str, answers: IntakeAnswers,
+                 derived_from: Profile | None = None) -> tuple[Profile, str]:
+    """One planner call reads the whole form. Returns the profile and the planner's reply to the learner."""
+    context = _today(rt)
+    if derived_from is not None:
+        context += ("\nThis is a derived plan, more focused than the parent plan below. Read the answers for what "
+                    "changed; the parent's completed modules are kept as known.\n" + derived_from.model_dump_json())
+
+    def check(reading: IntakeReading) -> list[str]:
+        problems = []
+        if not reading.reply.strip():
+            problems.append("reply must not be empty.")
+        if reading.breadth == "broad" and not reading.subtopics:
+            problems.append("A broad topic needs the subtopics the plan covers.")
+        return problems
+
+    reading = call_structured(
+        rt, project_id=project_id, role="planner", purpose="intake.derived" if derived_from else "intake.profile",
+        skills=["planner-core", "planner-intake", "scope"], context=context,
+        messages=[HumanMessage(content="My answers to your intake questions:\n\n" + transcript(answers))],
+        schema=IntakeReading, validate=check,
+    )
+    profile = Profile(
+        topic=reading.topic.strip() or answers.topic, breadth=reading.breadth, subtopics=reading.subtopics,
+        focus=answers.focus, level=reading.level, prior_knowledge=reading.prior_knowledge, goal=reading.goal,
+        weekly_hours=answers.weekly_hours, timeframe_weeks=answers.timeframe_weeks, start_date=answers.start_date,
+        session_days=list(dict.fromkeys(answers.session_days)), session_minutes=answers.session_minutes,
+    )
+    return profile, reading.reply
+
+
+def problems(answers: IntakeAnswers, today: date) -> list[str]:
+    """What the form cannot accept, in the learner's terms."""
+    found = []
+    if answers.start_date < today:
+        found.append(f"The start date has passed; pick {today:%A %d %B} or later.")
+    if answers.weekly_hours > 40:
+        found.append(f"That's {answers.weekly_hours:g} hours a week; keep it to 40 or fewer.")
+    return found
+
+
+def _today(rt: Runtime) -> str:
     today = rt.today()
-    lines = [f"Today is {today.isoformat()} ({today:%A}). Start dates must be today or later."]
-    if state.get("derived_from"):
-        lines.append(
-            "This is a derived plan. The parent plan's profile is below; ask only what changed, "
-            "and keep everything else.\n" + str(state["derived_from"])
-        )
-    return "\n".join(lines)
-
-
-def build_intake_graph(rt: Runtime):
-    def scope(state: IntakeState) -> dict:
-        decision = call_structured(
-            rt, project_id=state["project_id"], role="planner", purpose="intake.scope",
-            skills=["planner-core", "scope"], context=_context(rt, state),
-            messages=[HumanMessage(content=state["first_message"])], schema=ScopeDecision,
-        )
-        rt.trace.record("scope_decision", project_id=state["project_id"], **decision.model_dump())
-        if not decision.in_scope:
-            return {"declined": True, "decline_message": decline_message(decision), "done": True}
-        return {"declined": False, "planner_messages": [HumanMessage(content=state["first_message"])]}
-
-    def check_turn(turn: IntakeTurn) -> list[str]:
-        if turn.done and (turn.profile is None or turn.proposed_rules is None):
-            return ["done is true, so profile and proposed_rules must both be filled in with every required field."]
-        if turn.done and turn.profile and turn.profile.start_date < rt.today():
-            return [f"start_date {turn.profile.start_date} is in the past; today is {rt.today()}."]
-        if not turn.reply.strip():
-            return ["reply must not be empty."]
-        return []
-
-    def ask(state: IntakeState) -> dict:
-        turn = call_structured(
-            rt, project_id=state["project_id"], role="planner",
-            purpose="intake.derived" if state.get("derived_from") else "intake.turn",
-            skills=["planner-core", "planner-intake", "scope"], context=_context(rt, state),
-            messages=state.get("planner_messages", []), schema=IntakeTurn, validate=check_turn,
-        )
-        update: dict[str, Any] = {"reply": turn.reply, "planner_messages": [AIMessage(content=turn.reply)], "done": turn.done}
-        if turn.done:
-            update["profile"] = turn.profile.model_dump(mode="json")
-            update["proposed_rules"] = turn.proposed_rules.model_dump(mode="json")
-        return update
-
-    def wait(state: IntakeState) -> dict:
-        answer = interrupt({"reply": state["reply"]})
-        return {"planner_messages": [HumanMessage(content=str(answer))]}
-
-    graph = StateGraph(IntakeState)
-    graph.add_node("scope", scope)
-    graph.add_node("ask", ask)
-    graph.add_node("wait", wait)
-    graph.add_edge(START, "scope")  # the scope gate covers every new project and derived plan
-    graph.add_conditional_edges("scope", lambda s: END if s.get("declined") else "ask")
-    graph.add_conditional_edges("ask", lambda s: END if s.get("done") else "wait")
-    graph.add_edge("wait", "ask")
-    return graph.compile(checkpointer=rt.checkpointer)
+    return f"Today is {today.isoformat()} ({today:%A}). Start dates must be today or later."

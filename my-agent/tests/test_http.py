@@ -11,7 +11,11 @@ from app.main import create_app
 from app.service import LearningService
 from app.store.sqlite_store import SqliteStore
 
-INTAKE_ANSWERS = ["Research papers", "Probability and Python", "3 hours a week for 6 weeks", "Mon Wed Fri, an hour", "Small stuff"]
+INTAKE_FORM = {
+    "topic": "Reinforcement learning", "interests": "", "goal": "To read research papers", "focus": "research",
+    "prior_knowledge": "Probability and Python", "timeframe_weeks": 6, "session_days": ["mon", "wed", "fri"],
+    "session_minutes": 60, "start_date": "2026-10-26", "preset": "small_stuff", "notes": "",
+}
 START = datetime(2026, 10, 24, 10, 0, tzinfo=UTC)  # Saturday morning
 
 
@@ -46,9 +50,9 @@ def start_project(client, message="I want to learn reinforcement learning"):
     return response.json()
 
 
-def finish_intake(client, project_id):
-    for answer in INTAKE_ANSWERS:
-        assert client.post("/api/chat", json={"project_id": project_id, "message": answer}).status_code == 200
+def finish_intake(client, project_id, **changes):
+    response = client.post(f"/api/projects/{project_id}/intake", json={**INTAKE_FORM, **changes})
+    assert response.status_code == 200, response.text
     return client.get("/api/state", params={"project_id": project_id}).json()["project"]
 
 
@@ -78,7 +82,10 @@ def test_new_project_to_accepted_plan(env):
     started = start_project(client)
     project = client.get("/api/state").json()["project"]
     assert project["session"]["flow"] == "intake"
-    assert project["session"]["messages"][-1]["text"].startswith("Great choice")
+    assert project["session"]["messages"][-1]["text"].startswith("Great, let's set up your plan")
+    form = project["intake"]
+    assert not form["sent"] and form["answers"]["topic"] == "I want to learn reinforcement learning"
+    assert form["answers"]["start_date"] == "2026-10-25"  # tomorrow by default
     project = finish_intake(client, started["project_id"])
     assert [p["trigger"] for p in project["proposals"]] == ["intake"]
     draft = project["proposals"][0]
@@ -103,6 +110,53 @@ def test_out_of_scope_is_declined_and_kept_out(env):
     result = start_project(client, "Teach me about the government of Iran")
     assert result["declined"] and "research" in result["message"]
     assert client.get("/api/state").json()["projects"] == []
+
+
+def test_intake_form_errors(env):
+    client, _, _ = env
+    project_id = start_project(client)["project_id"]
+    url = f"/api/projects/{project_id}/intake"
+    assert client.post(url, json={**INTAKE_FORM, "session_days": []}).status_code == 400
+    assert client.post(url, json={**INTAKE_FORM, "focus": "fun"}).status_code == 400
+    past = client.post(url, json={**INTAKE_FORM, "start_date": "2026-10-01"})
+    assert past.status_code == 400 and "start date has passed" in past.json()["error"]
+    assert client.post("/api/projects/missing/intake", json=INTAKE_FORM).status_code == 404
+    # Typing in the chat during the intake points to the form instead of calling the model.
+    client.post("/api/chat", json={"project_id": project_id, "message": "hello?"})
+    project = client.get("/api/state").json()["project"]
+    assert "Build my plan" in project["session"]["messages"][-1]["text"] and project["proposals"] == []
+    finish_intake(client, project_id)
+    assert client.post(url, json=INTAKE_FORM).status_code == 409  # answered once
+
+
+def test_intake_answers_are_kept_and_prefill_the_next_form(env):
+    client, service, _ = env
+    project_id = start_project(client)["project_id"]
+    project = finish_intake(client, project_id, notes="I prefer videos", session_minutes=90)
+    assert project["plan"]["intake"]["notes"] == "I prefer videos" and project["plan"]["profile"]["weekly_hours"] == 4.5
+    transcript = [m for m in project["session"]["messages"] if m["role"] == "learner"][-1]["text"]
+    assert "Q: How long is each session?\nA: 90 minutes (4.5 hours a week)" in transcript
+    research = [e for e in service.trace.since(0) if e["kind"] == "model_request" and e["purpose"] == "plan.research"]
+    assert "I prefer videos" in research[-1]["messages"][0]["content"]
+    other = start_project(client, "I want to learn neuroscience")["project_id"]
+    form = client.get("/api/state", params={"project_id": other}).json()["project"]["intake"]["answers"]
+    assert (form["session_days"], form["session_minutes"], form["preset"]) == (["mon", "wed", "fri"], 90, "small_stuff")
+    assert form["goal"] == "" and form["topic"] == "I want to learn neuroscience"  # a new field starts fresh
+
+
+def test_failed_reading_keeps_the_answers_for_retry(env):
+    client, service, _ = env
+    project_id = start_project(client)["project_id"]
+    script = service._scripts[project_id]
+    good = script.replies["intake.profile"]
+    script.replies["intake.profile"] = [{"structured": {"topic": "RL"}}] * 2 + good
+    finish_intake(client, project_id)
+    project = client.get("/api/state").json()["project"]
+    assert project["retry"] == "intake" and project["proposals"] == []
+    assert project["intake"]["sent"] and project["intake"]["answers"]["goal"] == "To read research papers"
+    assert client.post("/api/chat/retry", json={"project_id": project_id}).status_code == 200
+    project = client.get("/api/state").json()["project"]
+    assert project["retry"] is None and [p["trigger"] for p in project["proposals"]] == ["intake"]
 
 
 def test_chat_errors(env):

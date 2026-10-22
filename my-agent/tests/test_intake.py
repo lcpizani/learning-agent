@@ -1,49 +1,71 @@
-"""Milestone 5: the intake graph with the scope gate, on the scripted model."""
+"""Milestone 5: the scope gate, then the planner's reading of the intake form, on the scripted model."""
+
+from datetime import date
 
 import pytest
+from pydantic import ValidationError
 
 from app.domain.budget import BudgetExhausted
 from app.fixture_model import scenario_for
 from app.graphs.common import AgentFailure
-from app.graphs.intake import build_intake_graph
-from app.schemas import Profile, ProposedRules
-from tests.graph_helpers import interrupted, resume, run, runtime
+from app.graphs.intake import QUESTIONS, check_scope, problems, read_answers, transcript
+from app.schemas import IntakeAnswers, Profile
+from tests.graph_helpers import TODAY, runtime
 
-ANSWERS = [
-    "To read research papers",
-    "Probability and Python, no ML",
-    "3 hours a week for 6 weeks",
-    "Mon, Wed, Fri for an hour",
-    "Small changes are fine",
-]
+RL_ANSWERS = {
+    "topic": "I want to learn reinforcement learning", "interests": "", "goal": "To read research papers",
+    "focus": "research", "prior_knowledge": "Probability and Python, no ML", "timeframe_weeks": 6,
+    "session_days": ["mon", "wed", "fri"], "session_minutes": 60, "start_date": "2026-10-26", "preset": "small_stuff",
+}
 
 
-def start(scenario, message, thread="t1"):
-    rt, model, script = runtime(scenario)
-    graph = build_intake_graph(rt)
-    return rt, model, script, graph, run(graph, {"project_id": "p1", "first_message": message}, thread)
+def answers(**changes):
+    return IntakeAnswers.model_validate({**RL_ANSWERS, **changes})
 
 
-def test_scripted_intake_produces_profile_and_rules():
-    rt, model, _, graph, result = start("rl-happy-path", "I want to learn reinforcement learning")
-    questions = [interrupted(result)]
-    for answer in ANSWERS:
-        result = resume(graph, answer)
-        questions.append(interrupted(result))
-    assert questions[0].startswith("Great choice")
-    assert questions[4].startswith("How hands-on do you want to be with your plan?")
-    assert questions[-1] is None and result["done"] and not result["declined"]
-    profile = Profile.model_validate(result["profile"])
-    assert (profile.focus, profile.weekly_hours, profile.timeframe_weeks) == ("research", 3, 6)
-    assert profile.start_date.isoformat() == "2026-10-26"  # next Monday from the simulated today
-    assert ProposedRules.model_validate(result["proposed_rules"]).preset == "small_stuff"
-    # One question per turn: six intake turns after one scope decision.
-    assert model.calls == 7
-    trace = rt.trace.since(0)
-    requests = [e for e in trace if e["kind"] == "model_request"]
-    assert requests[0]["purpose"] == "intake.scope" and requests[0]["skills"] == ["planner-core", "scope"]
+def test_form_reading_produces_the_profile_in_one_call():
+    rt, model, _ = runtime("rl-happy-path")
+    assert check_scope(rt, project_id="p1", message="I want to learn reinforcement learning").in_scope
+    profile, reply = read_answers(rt, project_id="p1", answers=answers())
+    assert (profile.focus, profile.level, profile.weekly_hours, profile.timeframe_weeks) == ("research", "beginner", 3, 6)
+    assert profile.start_date == date(2026, 10, 26) and profile.session_days == ["mon", "wed", "fri"]
+    assert "researching your plan" in reply
+    # The whole intake is two model calls: the scope gate and one reading of the form.
+    assert model.calls == 2
+    requests = [e for e in rt.trace.since(0) if e["kind"] == "model_request"]
+    assert [r["purpose"] for r in requests] == ["intake.scope", "intake.profile"]
+    assert requests[0]["skills"] == ["planner-core", "scope"]
     assert requests[1]["skills"] == ["planner-core", "planner-intake", "scope"]
     assert all(e["scripted"] for e in requests)
+
+
+def test_the_form_reaches_the_planner_as_an_interview():
+    rt, _, _ = runtime("rl-happy-path")
+    read_answers(rt, project_id="p1", answers=answers(notes="I prefer videos"))
+    sent = [e for e in rt.trace.since(0) if e["kind"] == "model_request"][-1]["messages"][-1]["content"]
+    for question in QUESTIONS.values():
+        assert question in sent
+    assert "A: Read and critique research papers" in sent and "A: I prefer videos" in sent
+    assert "3 hours a week" in sent and "Monday, Wednesday, Friday" in sent
+
+
+def test_schedule_and_focus_come_from_the_form_not_the_model():
+    rt, _, _ = runtime("rl-happy-path")  # the scripted reading never mentions the schedule
+    profile, _ = read_answers(rt, project_id="p1", answers=answers(
+        focus="industry", session_days=["sat", "sun", "sat"], session_minutes=90, timeframe_weeks=10))
+    assert (profile.focus, profile.session_days, profile.session_minutes) == ("industry", ["sat", "sun"], 90)
+    assert (profile.weekly_hours, profile.timeframe_weeks) == (3, 10)
+
+
+def test_form_rules_are_checked_before_any_model_call():
+    with pytest.raises(ValidationError):
+        answers(session_days=[])
+    with pytest.raises(ValidationError):
+        answers(goal="")
+    assert problems(answers(start_date="2026-10-23"), TODAY) == ["The start date has passed; pick Saturday 24 October or later."]
+    six_long_days = answers(session_days=["mon", "tue", "wed", "thu", "fri", "sat"], session_minutes=480)
+    assert "keep it to 40 or fewer" in problems(six_long_days, TODAY)[0]
+    assert problems(answers(), TODAY) == []
 
 
 @pytest.mark.parametrize(
@@ -54,82 +76,81 @@ def test_scripted_intake_produces_profile_and_rules():
     ],
 )
 def test_out_of_scope_topics_are_declined(message, scenario):
+    from app.domain.scope import decline_message
+
     assert scenario_for(message) == scenario
-    rt, model, _, graph, result = start(scenario, message)
-    assert result["declined"] and result["done"]
-    assert "outside what I cover for now" in result["decline_message"]
-    assert "researching it on your own" in result["decline_message"]
-    assert interrupted(result) is None and model.calls == 1  # no interview, no plan
+    rt, model, _ = runtime(scenario)
+    decision = check_scope(rt, project_id="p1", message=message)
+    assert not decision.in_scope
+    text = decline_message(decision)
+    assert "outside what I cover for now" in text and "researching it on your own" in text
+    assert model.calls == 1  # no form, no plan
     assert [e["kind"] for e in rt.trace.since(0)].count("scope_decision") == 1
 
 
 def test_broad_history_is_accepted():
     message = "I'd like to learn the history of Europe"
     assert scenario_for(message) == "history-of-europe"
-    _, _, _, graph, result = start("history-of-europe", message)
-    assert not result["declined"]
-    assert "period" in interrupted(result)
+    rt, _, _ = runtime("history-of-europe")
+    assert check_scope(rt, project_id="p1", message=message).in_scope
+    profile, reply = read_answers(rt, project_id="p1", answers=answers(topic=message, focus="curiosity"))
+    assert profile.breadth == "broad" and len(profile.subtopics) == 4
+    assert "broad overview" in reply
 
 
-def test_broad_topic_is_narrowed_by_the_interview():
-    _, _, _, graph, result = start("neuroscience-broad", "I want to learn neuroscience")
-    assert "Which part interests you most" in interrupted(result)
-    for answer in ["Computational", "Curiosity", "Basics; 2 hours for 4 weeks", "Tue and Thu, an hour; ask me everything"]:
-        result = resume(graph, answer)
-    profile = Profile.model_validate(result["profile"])
+def test_broad_topic_is_narrowed_by_the_intake():
+    rt, _, _ = runtime("neuroscience-broad")
+    profile, reply = read_answers(rt, project_id="p1", answers=answers(
+        topic="I want to learn neuroscience", interests="Computational", focus="curiosity",
+        session_days=["tue", "thu"], timeframe_weeks=4, preset="ask_everything"))
     assert profile.breadth == "broad" and profile.subtopics == ["computational neuroscience"]
+    assert "computational neuroscience" in reply
 
 
-def scripted_intake(turns):
-    return {
-        "scenario": "unit",
-        "replies": {
-            "intake.scope": [{"structured": {"in_scope": True, "reason": "ok", "message": ""}}],
-            "intake.turn": turns,
-        },
-    }
+def unit_script(readings):
+    return {"scenario": "unit", "replies": {"intake.profile": readings}}
 
 
-PROFILE = {"topic": "Cooking", "focus": "industry", "level": "beginner", "goal": "Cook for a restaurant",
-           "weekly_hours": 2, "timeframe_weeks": 4, "start_date": "${next_monday}", "session_days": ["sat"],
-           "session_minutes": 60}
+READING = {"topic": "Cooking", "breadth": "specific", "subtopics": [], "level": "beginner",
+           "prior_knowledge": "None", "goal": "Cook for a restaurant", "reply": "Researching your plan now."}
 
 
-def test_done_without_profile_gets_one_corrective_request():
-    rt, model, _ = runtime(scripted_intake([
-        {"structured": {"reply": "All set!", "done": True}},
-        {"structured": {"reply": "All set!", "done": True, "profile": PROFILE, "proposed_rules": {"preset": "hands_off"}}},
+def test_broad_reading_without_subtopics_gets_one_corrective_request():
+    rt, _, _ = runtime(unit_script([
+        {"structured": {**READING, "breadth": "broad"}},
+        {"structured": {**READING, "breadth": "broad", "subtopics": ["Knife skills"]}},
     ]))
-    result = run(build_intake_graph(rt), {"project_id": "p1", "first_message": "cooking"})
-    assert result["done"] and result["profile"]["topic"] == "Cooking"
+    profile, _ = read_answers(rt, project_id="p1", answers=answers(topic="cooking"))
+    assert profile.subtopics == ["Knife skills"]
     failures = [e for e in rt.trace.since(0) if e["kind"] == "validation_failure"]
-    assert len(failures) == 1 and "profile and proposed_rules" in failures[0]["errors"][0]
+    assert len(failures) == 1 and "subtopics" in failures[0]["errors"][0]
 
 
 def test_second_invalid_output_fails_honestly():
-    rt, _, _ = runtime(scripted_intake([{"structured": {"reply": "Done", "done": True}}] * 2))
+    rt, _, _ = runtime(unit_script([{"structured": {**READING, "reply": " "}}] * 2))
     with pytest.raises(AgentFailure, match="still invalid after one correction"):
-        run(build_intake_graph(rt), {"project_id": "p1", "first_message": "cooking"})
+        read_answers(rt, project_id="p1", answers=answers(topic="cooking"))
 
 
-def test_derived_plan_asks_only_what_changed():
-    script = scripted_intake([])
-    script["replies"]["intake.derived"] = [
-        {"structured": {"reply": "What would you like to focus on next?", "done": False}},
-        {"structured": {"reply": "Deep RL for robotics it is.", "done": True, "profile": PROFILE, "proposed_rules": {"preset": "small_stuff"}}},
-    ]
-    rt, model, _ = runtime(script)
-    graph = build_intake_graph(rt)
-    result = run(graph, {"project_id": "p1", "first_message": "Go deeper into robotics", "derived_from": {"topic": "RL"}})
-    assert interrupted(result) == "What would you like to focus on next?"
+def test_derived_plan_reads_the_form_with_the_parent_profile():
+    script = unit_script([])
+    script["replies"]["intake.derived"] = [{"structured": {**READING, "topic": "Deep RL for robotics"}}]
+    rt, _, _ = runtime(script)
+    parent = Profile(topic="RL", focus="research", level="beginner", goal="Read papers", weekly_hours=3,
+                     timeframe_weeks=6, start_date=TODAY, session_days=["mon"], session_minutes=60)
+    profile, _ = read_answers(rt, project_id="p1", answers=answers(interests="Go deeper into robotics"), derived_from=parent)
+    assert profile.topic == "Deep RL for robotics"
     request = [e for e in rt.trace.since(0) if e["kind"] == "model_request"][-1]
-    assert "derived plan" in request["messages"][0]["content"]
-    result = resume(graph, "Robotics")
-    assert result["done"]
+    assert request["purpose"] == "intake.derived" and "derived plan" in request["messages"][0]["content"]
+
+
+def test_transcript_marks_empty_answers():
+    text = transcript(answers())
+    assert f"Q: {QUESTIONS['interests']}\nA: (no answer)" in text
 
 
 def test_budget_exhaustion_stops_the_intake():
     rt, _, _ = runtime("rl-happy-path", limit=1)
-    graph = build_intake_graph(rt)
+    check_scope(rt, project_id="p1", message="reinforcement learning")
     with pytest.raises(BudgetExhausted):
-        run(graph, {"project_id": "p1", "first_message": "reinforcement learning"})
+        read_answers(rt, project_id="p1", answers=answers())

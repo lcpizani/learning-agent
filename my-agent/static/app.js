@@ -22,6 +22,7 @@ const TRIGGER_INTRO = {
   extension: "You asked for more time on this plan.",
 };
 const RULE_LABEL = { ask_everything: "Ask me everything", small_stuff: "Small stuff is fine", hands_off: "Hands-off" };
+const SESSION_MINUTES = [30, 45, 60, 90, 120, 180];
 const DISMISS_REASONS = ["already done", "not needed", "prefer the current plan"];
 const NEXT_DAY_NEWS = {
   checkin: "A check-in is waiting in Chat.",
@@ -31,7 +32,7 @@ const NEXT_DAY_NEWS = {
   silence: "Two quiet weeks: the plan is paused.",
 };
 const PROGRESS_STEPS = {
-  "intake.scope": "Checking the topic", "intake.turn": "Thinking about your answer", "intake.derived": "Thinking about your answer",
+  "intake.scope": "Checking the topic", "intake.profile": "Reading your answers", "intake.derived": "Reading your answers",
   "plan.research": "Researching sources", "plan.videos": "Finding videos", "plan.draft": "Drafting your plan", "plan.fix": "Fixing the draft",
   "plan.review": "Checking the plan", "plan.review.read": "Checking the plan", "plan.revise": "Improving the plan",
   "change.review": "Checking the change", "checkin.question": "Preparing a check-in", "checkin.history": "Checking your plan history",
@@ -164,7 +165,11 @@ async function api(method, path, body) {
 }
 
 async function act(label, fn) {
-  if (app.busy) return undefined;
+  if (app.busy) {
+    toast("Still working on the last step. Try again when it's done.");
+    render(); // puts back anything the click changed, such as a checkbox
+    return undefined;
+  }
   app.busy = true;
   document.body.setAttribute("aria-busy", "true");
   document.querySelectorAll("main button, .top button").forEach((b) => { b.disabled = true; });
@@ -275,6 +280,8 @@ function render() {
   const renderers = { home: renderHome, plan: renderPlan, chat: renderChat, proposals: renderProposals,
     activity: renderActivity, trace: renderTrace };
   if (renderers[app.view]) renderers[app.view](document.getElementById("view-" + app.view));
+  // A view drawn while a step runs gets fresh buttons: keep them disabled until the step is done.
+  if (app.busy) document.querySelectorAll("main button, .top button").forEach((b) => { b.disabled = true; });
 }
 
 function backHome() {
@@ -373,7 +380,7 @@ function lifecycleButtons(entry) {
   const buttons = [];
   if (entry.state === "active") {
     if (entry.progress) buttons.push(h("button", { class: "button small ghost", onclick: async () => {
-      await post(`/api/projects/${id}/confident`, undefined, "Saving"); await openProject(id, "chat");
+      if (await post(`/api/projects/${id}/confident`, undefined, "Saving")) await openProject(id, "chat");
     } }, "I feel confident"));
     buttons.push(h("button", { class: "button small quiet", onclick: () => {
       if (confirm(`Archive “${entry.title}”? Its plan, history and journal are kept, and you can restart it any time.`)) {
@@ -382,10 +389,10 @@ function lifecycleButtons(entry) {
     } }, "Archive"));
   } else if (entry.state === "paused") {
     buttons.push(h("button", { class: "button small", onclick: async () => {
-      await post("/api/chat", { project_id: id, message: "I'm back!" }, "Welcome back"); await openProject(id, "chat");
+      if (await post("/api/chat", { project_id: id, message: "I'm back!" }, "Welcome back")) await openProject(id, "chat");
     } }, "I'm back"));
   } else if (entry.state === "radar_only") {
-    buttons.push(h("button", { class: "button small ghost", onclick: () => post(`/api/projects/${id}/radar`, undefined, "Looking for new material") }, "What's new"));
+    buttons.push(h("button", { class: "button small ghost", onclick: () => whatsNew(id) }, "What's new"));
     buttons.push(h("button", { class: "button small quiet", onclick: () => {
       if (confirm("Turning updates off archives this plan. Everything is kept.")) {
         act("Turning updates off", () => api("PUT", "/api/settings", { projects: { [id]: { radar_on: false } } }));
@@ -393,10 +400,31 @@ function lifecycleButtons(entry) {
     } }, "Turn updates off"));
   } else if (entry.state === "archived") {
     buttons.push(h("button", { class: "button small", onclick: async () => {
-      await post(`/api/projects/${id}/restart`, undefined, "Restarting"); await openProject(id);
+      if (await post(`/api/projects/${id}/restart`, undefined, "Restarting")) await openProject(id);
     } }, "Restart"));
   }
   return buttons;
+}
+
+async function whatsNew(id, open) {
+  const result = await post(`/api/projects/${id}/radar`, undefined, "Looking for new material");
+  if (!result) return;
+  const found = (result.added || 0) + (result.proposed || 0);
+  if (!found) { toast("Nothing new that fits your plan right now."); return; }
+  const parts = [result.added ? `Added ${plural(result.added, "new item")} by your rules.` : "",
+    result.proposed ? `${plural(result.proposed, "suggestion")} waiting in Proposals.` : ""].filter(Boolean);
+  toast(parts.join(" "), { action: result.proposed ? { label: "Review", fn: () => select("proposals") } : undefined });
+  if (open) select(result.proposed ? "proposals" : "activity", "updates");
+}
+
+async function extendPlan(id) {
+  const result = await post(`/api/projects/${id}/extend`, { weeks: 2 }, "Proposing an extension");
+  if (!result) return;
+  if (result.outcome && result.outcome.outcome === "proposal") {
+    toast("The extension is waiting in Proposals.", { action: { label: "Review", fn: () => select("proposals") } });
+  } else {
+    toast("Extended the plan by 2 weeks, by your approval rules.");
+  }
 }
 
 function deriveForm(p) {
@@ -405,8 +433,8 @@ function deriveForm(p) {
     h("div", { class: "stack panel" }, box,
       h("button", { class: "button small", onclick: async () => {
         if (!box.value.trim()) return box.focus();
-        await post(`/api/projects/${p.id}/derive`, { message: box.value.trim() }, "Starting the new plan");
-        select("chat");
+        const result = await post(`/api/projects/${p.id}/derive`, { message: box.value.trim() }, "Starting the new plan");
+        if (result && result.ok) select("chat");
         return undefined;
       } }, "Start the interview")));
 }
@@ -458,7 +486,8 @@ function renderChat(el) {
     p.retry ? h("div", { class: "retry row spread" }, h("span", {}, "That step didn't finish."),
       h("button", { class: "button small", onclick: () => act("Trying again", () => api("POST", "/api/chat/retry", { project_id: p.id })) }, "Retry")) : null,
     chatChoices(p),
-    h("div", { class: "composer" }, box, h("button", { class: "button", onclick: send }, "Send"))));
+    p.intake ? null : h("div", { class: "composer" }, box, h("button", { class: "button", onclick: send }, "Send"))),
+    p.intake ? intakeForm(p) : null);
   log.scrollTop = log.scrollHeight;
 }
 
@@ -473,10 +502,123 @@ function chatChoices(p) {
     return h("div", { class: "panel stack" }, h("h3", {}, "Your plan has ended. What next?"),
       h("div", { class: "row" },
         h("button", { class: "button", onclick: () => post(`/api/projects/${p.id}/confident`, undefined, "Saving") }, "I feel confident"),
-        h("button", { class: "button ghost", onclick: () => post(`/api/projects/${p.id}/extend`, { weeks: 2 }, "Extending") }, "Extend by 2 weeks")),
+        h("button", { class: "button ghost", onclick: () => extendPlan(p.id) }, "Extend by 2 weeks")),
       deriveForm(p));
   }
   return null;
+}
+
+// Intake form: the whole interview at once
+
+function intakeDraft(p) {
+  try { return JSON.parse(remember("intake:" + p.session.id) || "null"); } catch { return null; }
+}
+
+function intakeForm(p) {
+  const q = app.state.intake_questions;
+  const draftKey = "intake:" + p.session.id;
+  const a = { ...p.intake.answers, ...(p.intake.sent ? {} : intakeDraft(p) || {}) };
+  let number = 0;
+  const label = (field) => `${++number}. ${q.questions[field]}`;
+  const ask = (field, control) => h("div", { class: "question" },
+    h("label", { class: "question-label", for: "q-" + field }, label(field)), control);
+  const choose = (field, controls) => h("fieldset", { class: "question" },
+    h("legend", { class: "question-label" }, label(field)), h("div", { class: "choices" }, controls));
+  const text = (field, rows, placeholder) => (rows
+    ? h("textarea", { id: "q-" + field, rows, placeholder, maxlength: 2000 })
+    : h("input", { id: "q-" + field, placeholder, maxlength: 300 }));
+  const radios = (field, options) => Object.entries(options).map(([value, text_]) =>
+    h("label", {}, h("input", { type: "radio", name: "q-" + field, value, checked: a[field] === value }), text_));
+
+  const topic = text("topic", 0, "Reinforcement learning");
+  const interests = text("interests", 2, "For example: deep RL for robotics, or the theory behind it");
+  const goal = text("goal", 2, "For example: I want to follow the papers my team discusses");
+  const prior = text("prior_knowledge", 2, "For example: probability and Python, no machine learning yet");
+  const notes = text("notes", 2, "For example: I prefer videos, or I travel in March");
+  [[topic, "topic"], [interests, "interests"], [goal, "goal"], [prior, "prior_knowledge"], [notes, "notes"]]
+    .forEach(([el, field]) => { el.value = a[field] || ""; });
+  const weeks = h("input", { id: "q-timeframe_weeks", type: "number", min: 1, max: 52, value: a.timeframe_weeks, class: "narrow" });
+  const minutes = h("select", { id: "q-session_minutes" },
+    [...new Set([...SESSION_MINUTES, Number(a.session_minutes)])].sort((x, y) => x - y)
+      .map((m) => h("option", { value: m, selected: Number(a.session_minutes) === m }, `${m} minutes`)));
+  const start = h("input", { id: "q-start_date", type: "date", min: app.state.today, value: a.start_date });
+  const days = DAYS.map((d) => h("label", { class: "day" },
+    h("input", { type: "checkbox", value: d, checked: (a.session_days || []).includes(d) }), DAY_LABEL[d]));
+  const load = h("p", { class: "small muted", "aria-live": "polite" });
+  const error = h("p", { class: "status error", role: "alert", hidden: true });
+  const form = h("form", { class: "card stack intake", novalidate: true });
+
+  const read = () => ({
+    topic: topic.value.trim(), interests: interests.value.trim(), goal: goal.value.trim(),
+    focus: (form.querySelector("input[name=q-focus]:checked") || {}).value || null,
+    prior_knowledge: prior.value.trim(), timeframe_weeks: Number(weeks.value),
+    session_days: days.map((l) => l.querySelector("input")).filter((i) => i.checked).map((i) => i.value),
+    session_minutes: Number(minutes.value), start_date: start.value,
+    preset: (form.querySelector("input[name=q-preset]:checked") || {}).value || null, notes: notes.value.trim(),
+  });
+  const update = () => {
+    const r = read();
+    const hours = Math.round((r.session_days.length * r.session_minutes / 60) * 10) / 10;
+    load.textContent = r.session_days.length
+      ? `That's about ${hours} hours a week, ${plural(r.session_days.length * r.timeframe_weeks, "session")} in all.`
+      : "Pick at least one day.";
+    remember(draftKey, JSON.stringify(r));
+  };
+  const missing = (r) => {
+    if (!r.topic) return [topic, "Tell me what you want to learn."];
+    if (!r.goal) return [goal, "Tell me why you want to learn it."];
+    if (!r.focus) return [form.querySelector("input[name=q-focus]"), "Choose what you'd like to be able to do at the end."];
+    if (!(r.timeframe_weeks >= 1 && r.timeframe_weeks <= 52)) return [weeks, "Choose 1 to 52 weeks."];
+    if (!r.session_days.length) return [days[0].querySelector("input"), "Pick at least one day to study."];
+    if (!r.start_date || r.start_date < app.state.today) return [start, "Pick a start date from today on."];
+    if (!r.preset) return [form.querySelector("input[name=q-preset]"), "Choose how hands-on you want to be."];
+    return null;
+  };
+  form.addEventListener("input", update);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const r = read();
+    const problem = missing(r);
+    error.hidden = !problem;
+    if (problem) { error.textContent = problem[1]; problem[0].focus(); return; }
+    const result = await act("Reading your answers", () => api("POST", `/api/projects/${p.id}/intake`, r));
+    if (result) { try { localStorage.removeItem(draftKey); } catch { /* storage is optional */ } }
+  });
+
+  form.append(
+    h("div", {}, h("h2", {}, p.intake.sent ? "Your answers" : "A few questions before I research your plan"),
+      h("p", { class: "muted small" }, p.intake.sent
+        ? "These didn't go through. Change anything you like and send them again, or press Retry."
+        : "Answer in your own words. I'll read everything together, so you don't need to be precise.")),
+    h("h3", {}, "Your topic"),
+    ask("topic", topic), ask("interests", interests), ask("goal", goal),
+    choose("focus", radios("focus", q.focus)), ask("prior_knowledge", prior),
+    h("h3", {}, "Your time"),
+    h("div", { class: "row question-row" }, ask("timeframe_weeks", weeks), ask("session_minutes", minutes), ask("start_date", start)),
+    choose("session_days", days), load,
+    h("h3", {}, "Working together"),
+    choose("preset", radios("preset", q.preset)), ask("notes", notes),
+    error,
+    h("div", { class: "row" }, h("button", { class: "button", type: "submit" }, "Build my plan")));
+  update();
+  return form;
+}
+
+function answerText(field, value) {
+  const q = app.state.intake_questions;
+  if (field === "focus") return q.focus[value] || value;
+  if (field === "preset") return q.preset[value] || value;
+  if (field === "session_days") return value.map((d) => DAY_LABEL[d]).join(", ");
+  if (field === "session_minutes") return `${value} minutes`;
+  if (field === "start_date") return fmtDate(value, true);
+  return String(value || "").trim();
+}
+
+function intakeAnswersView(answers) {
+  const q = app.state.intake_questions.questions;
+  return h("details", { class: "inline-details" }, h("summary", {}, "Your interview answers"),
+    h("dl", { class: "answers" }, Object.keys(q).filter((f) => answerText(f, answers[f]))
+      .map((f) => [h("dt", {}, q[f]), h("dd", {}, answerText(f, answers[f]))])));
 }
 
 // Plan and calendar
@@ -488,7 +630,7 @@ function renderPlan(el) {
     const waiting = p.proposals.some((x) => x.draft);
     el.replaceChildren(h("div", { class: "card stack" },
       h("p", {}, waiting ? "Your plan is ready to review." : "Your plan will appear here once the interview is done."),
-      h("div", { class: "row" }, h("button", { class: "button", onclick: () => select(waiting ? "proposals" : "chat") }, waiting ? "Review it in Proposals" : "Go to the interview"))));
+      h("div", { class: "row" }, h("button", { class: "button", onclick: () => select(waiting ? "proposals" : "chat") }, waiting ? "Review it in Proposals" : "Answer the interview"))));
     return;
   }
   const prof = pl.profile;
@@ -498,13 +640,12 @@ function renderPlan(el) {
     h("p", { class: "muted" },
       `${cap(prof.focus)} focus · ${prof.level} · ${prof.weekly_hours} h/week for ${plural(pl.content.timeframe_weeks, "week")} · `,
       `${prof.session_days.map((d) => DAY_LABEL[d]).join(", ")}, ${prof.session_minutes} min`),
-    h("p", {}, prof.goal));
+    h("p", {}, prof.goal),
+    pl.intake ? intakeAnswersView(pl.intake) : null);
   const actions = ["active", "radar_only"].includes(p.state) ? h("div", { class: "card row spread" },
     h("div", { class: "row" },
-      h("button", { class: "button small ghost", onclick: async () => {
-        await post(`/api/projects/${p.id}/radar`, undefined, "Looking for new material"); select("activity", "updates");
-      } }, "What's new"),
-      p.state === "active" ? h("button", { class: "button small quiet", onclick: () => post(`/api/projects/${p.id}/extend`, { weeks: 2 }, "Proposing an extension") }, "Extend by 2 weeks") : null),
+      h("button", { class: "button small ghost", onclick: () => whatsNew(p.id, true) }, "What's new"),
+      p.state === "active" ? h("button", { class: "button small quiet", onclick: () => extendPlan(p.id) }, "Extend by 2 weeks") : null),
     deriveForm(p)) : null;
   el.replaceChildren(...[head, actions, ...pl.content.modules.map((m) => moduleCard(p, pl, m)), calendarCard(pl)].filter(Boolean));
 }
@@ -1077,6 +1218,12 @@ document.getElementById("next-day").addEventListener("click", async () => {
   const news = [...new Set(result.ran)].map((k) => NEXT_DAY_NEWS[k]).filter(Boolean);
   toast(`It's now ${fmtDate(result.today, true)}. ${news.length ? news.join(" ") : "Nothing was due."}`);
   if (app.inProject && app.view !== "chat" && result.ran.some((k) => ["checkin", "mastery", "plan_end"].includes(k))) select("chat");
+});
+document.addEventListener("click", (e) => {
+  document.querySelectorAll("details.menu[open], details.session[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") document.querySelectorAll("details.menu[open], details.session[open]").forEach((d) => { d.open = false; });
 });
 window.addEventListener("hashchange", () => {
   const target = location.hash.slice(1);

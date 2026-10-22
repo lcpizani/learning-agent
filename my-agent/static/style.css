@@ -212,6 +212,24 @@ details > summary { cursor: pointer; }
 .composer textarea { min-height: 48px; }
 #view-chat .panel { margin-top: 10px; }
 
+/* Intake form */
+.intake h3 { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
+.intake > .question, .intake > .question-row { margin-top: 18px; }
+.intake > h3 + .question, .intake > h3 + .question-row { margin-top: 12px; }
+.question { display: flex; flex-direction: column; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.question-label { display: block; font-size: 14px; font-weight: 600; color: var(--ink); padding: 0; }
+.question input:not([type=radio]):not([type=checkbox]), .question select { width: 100%; max-width: 420px; }
+.question input.narrow { width: 96px; }
+.question-row { align-items: flex-start; gap: 16px; }
+.question-row > .question { flex: 1 1 160px; }
+.choices { display: flex; flex-direction: column; gap: 6px; }
+.choices label { align-items: flex-start; }
+.choices input { margin-top: 3px; }
+.choices:has(.day) { flex-direction: row; flex-wrap: wrap; gap: 6px 14px; }
+.answers { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 6px 16px; margin: 0; font-size: 14px; }
+.answers dt { color: var(--ink-2); }
+.answers dd { margin: 0; overflow-wrap: anywhere; }
+
 /* Plan */
 .module-number {
   display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%;
@@ -302,6 +320,8 @@ details > summary { cursor: pointer; }
   .segmented { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; border-radius: 14px; }
   .segmented button { font-size: 13px; padding: 6px 8px; line-height: 1.25; }
   .resource-side { justify-content: flex-start; }
+  .answers { grid-template-columns: 1fr; gap: 2px; }
+  .answers dd { margin-bottom: 8px; }
 }
 
 /* Header rows: the title wraps; the controls on the right never shrink */

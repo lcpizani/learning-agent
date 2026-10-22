@@ -1,7 +1,7 @@
 {
  "scenario": "neuroscience-broad",
  "label": "Scripted fixture: canned model replies, not a real model.",
- "description": "A broad topic the interview narrows down.",
+ "description": "A broad topic the intake form narrows down.",
  "match": [
   "neuroscience"
  ],
@@ -15,58 +15,18 @@
     }
    }
   ],
-  "intake.turn": [
+  "intake.profile": [
    {
     "structured": {
-     "reply": "Neuroscience is a big field. Which part interests you most: computational neuroscience, cognitive neuroscience, or how neurons work biologically?",
-     "done": false
-    }
-   },
-   {
-    "structured": {
-     "reply": "Nice. Why computational neuroscience: to explain it to a friend, read papers, use it at work, or hold your own in a discussion?",
-     "done": false
-    }
-   },
-   {
-    "structured": {
-     "reply": "What do you already know, and how many hours a week for how many weeks?",
-     "done": false
-    }
-   },
-   {
-    "structured": {
-     "reply": "Which days and how long per session? And how hands-on do you want to be with your plan?",
-     "done": false
-    }
-   },
-   {
-    "structured": {
-     "reply": "Got it: computational neuroscience out of curiosity, 2 hours a week for 4 weeks. I'm researching your plan now.",
-     "done": true,
-     "profile": {
-      "topic": "Neuroscience",
-      "breadth": "broad",
-      "subtopics": [
-       "computational neuroscience"
-      ],
-      "focus": "curiosity",
-      "level": "beginner",
-      "prior_knowledge": "High-school biology",
-      "goal": "Explain how brains compute to a friend",
-      "weekly_hours": 2,
-      "timeframe_weeks": 4,
-      "start_date": "${next_monday}",
-      "session_days": [
-       "tue",
-       "thu"
-      ],
-      "session_minutes": 60
-     },
-     "proposed_rules": {
-      "preset": "ask_everything",
-      "custom": []
-     }
+     "topic": "Neuroscience",
+     "breadth": "broad",
+     "subtopics": [
+      "computational neuroscience"
+     ],
+     "level": "beginner",
+     "prior_knowledge": "High-school biology",
+     "goal": "Explain how brains compute to a friend",
+     "reply": "Neuroscience is a big field, so I'll focus your plan on computational neuroscience, the part you picked, out of curiosity. With high-school biology, we'll start from the basics. I'm researching your plan now."
     }
    }
   ]

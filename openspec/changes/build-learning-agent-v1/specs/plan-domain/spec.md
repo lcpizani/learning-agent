@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Record schemas
-`app/schemas.py` SHALL define as Pydantic v2 models every entity in the Build plan's data model (Learner, Project, Plan, Profile, PlanVersion, Module, ResourceRef, Session, Proposal, SourceItem, CheckIn, MasteryCheckSpec, MasteryResult, ReviewRound, JournalEntry, Notification) and every structured output (ScopeDecision, IntakeTurn, DraftPlan, ReviewResult, PlannerRevision, CheckInQuestion, CheckInResult, MasteryScript, MasteryTurn, MasteryGrade, RadarTriage, ChatTurn, JournalWrite, PatternUpdate, EndingTurn). The Learner record SHALL also persist the clock's day offset.
+`app/schemas.py` SHALL define as Pydantic v2 models every entity in the Build plan's data model (Learner, Project, Plan, Profile, PlanVersion, Module, ResourceRef, Session, Proposal, SourceItem, CheckIn, MasteryCheckSpec, MasteryResult, ReviewRound, JournalEntry, Notification, IntakeAnswers) and every structured output (ScopeDecision, IntakeReading, DraftPlan, ReviewResult, PlannerRevision, CheckInQuestion, CheckInResult, MasteryScript, MasteryTurn, MasteryGrade, RadarTriage, ChatTurn, JournalWrite, PatternUpdate, EndingTurn). The Learner record SHALL also persist the clock's day offset.
 
 #### Scenario: Round trip
 - **WHEN** a project record is serialized to JSON and loaded back

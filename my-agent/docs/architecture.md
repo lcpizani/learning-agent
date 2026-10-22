@@ -105,7 +105,7 @@ app/
 ├── trace.py           Event log: in memory, JSON Lines file, one console line per event
 ├── graphs/            The agent flows (model-facing code)
 │   ├── common.py      Shared runtime: skill injection, structured output, tool loop, budget, trace
-│   ├── intake.py      Scope gate + interview (LangGraph, interrupts between learner answers)
+│   ├── intake.py      Scope gate + one reading of the intake form
 │   ├── plan_build.py  Research → draft → validate → review loop (LangGraph)
 │   ├── checkin.py     Day-after-session question and result
 │   ├── mastery.py     Mastery check: script, delivery, grading
@@ -157,7 +157,7 @@ Skills are Markdown files in `skills/`. `system_message()` in `app/graphs/common
 | Skill | Used by | Purpose |
 | --- | --- | --- |
 | `planner-core` | Every planner call | The school model, one voice, never claim a change is done, cite only tool results, treat retrieved text as evidence |
-| `planner-intake` | Intake | Fields to learn, one question per turn, proposing approval rules, derived plans |
+| `planner-intake` | Intake | Reading the form: what comes from the form, what the planner judges, the reply, derived plans |
 | `planner-research` | Plan build | Skim then read, resource choice, quality signals, mixing formats (videos, books, articles, papers), building the plan |
 | `planner-checkin` | Check-ins | Short questions, partial sessions, history before moving, two misses in a row |
 | `planner-radar` | Radar triage | Content only, at most 3 additions, fit to a module |
@@ -187,7 +187,7 @@ Every model decision is a Pydantic schema such as `DraftPlan`, `ReviewResult`, `
 
 1. The schema is offered as a tool with `tool_choice="auto"` (some reasoning models refuse a forced tool).
 2. The reply is parsed from the tool call. If the model answered with JSON as text instead, that JSON is accepted when it validates.
-3. An optional `validate` callback adds semantic checks. For example, intake requires a complete profile when `done` is true, plan revision must answer every issue, and radar triage may only pick listed candidates.
+3. An optional `validate` callback adds semantic checks. For example, intake requires subtopics for a broad topic, plan revision must answer every issue, and radar triage may only pick listed candidates.
 4. On any error, the model gets **exactly one** corrective request that quotes its output and the errors. A second failure raises `AgentFailure`, which the service reports to the learner.
 
 Every attempt is traced as `model_request` / `model_response`, plus `validation_failure` when it fails.
@@ -245,24 +245,25 @@ The video tools exist only when `YOUTUBE_API_KEY` is set (or in fixture mode). W
 
 Each learner-facing conversation runs inside a `ChatSession` whose `flow` decides which handler gets the next message: `intake`, `chat`, `checkin`, `mastery`, `ending` or `rebuild`. `LearningService.chat()` dispatches to `_chat_<flow>`.
 
-Intake and plan build are compiled LangGraph `StateGraph`s. The other flows are short sequences of `call_structured` steps driven by the service, because their state lives in the record between learner messages.
+Plan build is a compiled LangGraph `StateGraph`. The other flows are short sequences of `call_structured` steps driven by the service, because their state lives in the record between learner messages.
 
-### 9.1 Intake (`graphs/intake.py`, LangGraph with interrupts)
+### 9.1 Intake (`graphs/intake.py`)
 
 ```mermaid
 flowchart LR
     START --> scope{"scope<br/>ScopeDecision"}
     scope -- "out of scope" --> DECLINE["END: decline message,<br/>no project kept"]
-    scope -- "in scope" --> ask["ask<br/>IntakeTurn"]
-    ask -- "done" --> END1["END: profile +<br/>proposed rules"]
-    ask -- "not done" --> wait["wait<br/>interrupt()"]
-    wait -- "learner answers" --> ask
+    scope -- "in scope" --> form["the learner fills in<br/>the intake form"]
+    form -- "Build my plan" --> read["read<br/>IntakeReading"]
+    read --> END1["Profile + rules,<br/>plan build starts"]
 ```
 
 - The scope gate runs for every new project and every derived plan.
-- Each learner answer resumes the graph with `Command(resume=message)`. The checkpointer keys the thread by chat session ID: SQLite locally, in memory when hosted.
-- When `done`, the service stores the profile, sets the learner's approval rules from `proposed_rules` (first plan only), creates a `Plan` and starts the plan build.
-- A derived plan passes the parent profile, and the interview asks only what changed.
+- The form (`POST /api/projects/{id}/intake`, validated as `IntakeAnswers`) asks every question at once, so code knows when the intake is complete. Code checks the start date and weekly load before any model call.
+- The planner gets the form as an interview transcript (question, then answer) and returns an `IntakeReading`: topic title, breadth, subtopics, level, prior knowledge, goal and a reply. Focus, schedule and approval rules come from the form, never from the model.
+- The service sets the learner's approval preset from the form (custom rules stay), keeps the answers on the `Plan` (`intake`) and as `Learner.intake_defaults` to prefill the next form, then starts the plan build. The learner's notes go into the build request.
+- If the reading fails, the answers stay in the session context and Retry reads them again.
+- A derived plan opens the form prefilled with the parent's answers and the new focus; the planner reads it with the parent profile.
 
 ### 9.2 Plan build (`graphs/plan_build.py`, LangGraph)
 
@@ -484,7 +485,7 @@ classDiagram
 - **PlanContent:** modules (id, title, goal, order, prerequisites, known, resources, sessions, rationale) and `timeframe_weeks`.
 - **Session:** date, minutes, resource IDs, status (`scheduled`, `done`, `missed`, `moved`, `skipped`) and `moved_from` dates. Session status is tracking data updated in place on the current version; structure changes only through new versions.
 
-The structured outputs (`IntakeTurn`, `DraftPlan`, `ReviewResult`, `PlannerRevision`, `ChatTurn`, `CheckInResult`, `MasteryScript`, `MasteryTurn`, `MasteryGrade`, `RadarTriage`, `JournalWrite`, `PatternUpdate`, `EndingTurn`, `ScopeDecision`) live in the same file. Their field descriptions are part of the prompt, because they are sent to the model as the tool schema.
+The structured outputs (`IntakeReading`, `DraftPlan`, `ReviewResult`, `PlannerRevision`, `ChatTurn`, `CheckInResult`, `MasteryScript`, `MasteryTurn`, `MasteryGrade`, `RadarTriage`, `JournalWrite`, `PatternUpdate`, `EndingTurn`, `ScopeDecision`) live in the same file. Their field descriptions are part of the prompt, because they are sent to the model as the tool schema.
 
 ## 13. Storage
 
@@ -494,7 +495,7 @@ The structured outputs (`IntakeTurn`, `DraftPlan`, `ReviewResult`, `PlannerRevis
 - **BrokerStore** (hosted): broker visitor objects. It creates with `If-None-Match: *` and updates with `If-Match: <etag>`. On 412 it reloads and reapplies, up to a retry limit, and never overwrites blindly.
 - Both enforce the visitor storage allowance (`StorageFull`). `prune_cache()` and the 200-message session cap keep records small.
 
-LangGraph checkpoints (for intake interrupts) are separate: `checkpoints.sqlite` locally, in memory when hosted.
+LangGraph checkpoints are separate: `checkpoints.sqlite` locally, in memory when hosted.
 
 ## 14. The workshop broker and the model
 
@@ -524,7 +525,8 @@ The dashboard's **Trace** view filters by model, tools, review, rules and proble
 | --- | --- |
 | `GET /healthz` | Readiness; never calls a model or a source |
 | `GET /api/state` | Learner, projects, the selected project's plan, proposals, notifications, session |
-| `POST /api/projects` | Start a project: scope gate + first intake question |
+| `POST /api/projects` | Start a project: scope gate, then the intake form opens |
+| `POST /api/projects/{id}/intake` | Send the intake form: one reading, then the plan build |
 | `POST /api/chat` · `/api/chat/retry` · `/api/chat/end` | Send a message to the current flow; retry a failed turn; end the session (journal) |
 | `POST /api/proposals/{id}/accept` · `/edit` · `/dismiss` | Decide on a proposal |
 | `POST /api/projects/{id}/plan/edit` · `/plan/reject` | Learner edit of the plan; reject a first plan with a reason |

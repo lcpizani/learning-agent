@@ -11,7 +11,7 @@ CASES = {
     "Happy path: Reinforcement Learning, research focus, 6 weeks, from intake to the first mastery check":
         "tests.test_mastery:test_happy_path_from_intake_to_the_first_mastery_check",
     "A broad topic (neuroscience) that the interview must narrow down":
-        "tests.test_intake:test_broad_topic_is_narrowed_by_the_interview",
+        "tests.test_intake:test_broad_topic_is_narrowed_by_the_intake",
     "A niche topic with few results":
         "tests.test_plan_build:test_niche_topic_broadens_once_and_says_the_plan_is_thin",
     "One source down":

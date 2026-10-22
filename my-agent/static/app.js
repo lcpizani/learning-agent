@@ -1023,7 +1023,7 @@ const TRACE_GROUPS = {
   tools: (e) => e.kind.startsWith("tool"),
   review: (e) => e.role === "reviewer" || ["review_round", "planner_responses"].includes(e.kind),
   rules: (e) => ["rule_decision", "change_rejected", "proposal_created", "proposal_accepted", "proposal_dismissed", "learner_edit", "restore", "trigger"].includes(e.kind),
-  problems: (e) => ["validation_failure", "change_rejected", "run_failed", "model_error", "tool_limit"].includes(e.kind) || e.error === true,
+  problems: (e) => ["validation_failure", "change_rejected", "unbacked_change_claim", "run_failed", "model_error", "tool_limit"].includes(e.kind) || e.error === true,
 };
 
 function traceKind(e) {

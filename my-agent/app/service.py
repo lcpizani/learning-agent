@@ -7,6 +7,7 @@ One learner per process (one visitor), so a single lock serializes operations.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import sys
 import threading
@@ -72,6 +73,26 @@ OPS = TypeAdapter(list[Operation])
 MAX_SESSION_MESSAGES = 200
 IDLE_SESSION = timedelta(minutes=30)
 JOURNAL_IN_CONTEXT = 3
+# A reply that says, in the first person, that the plan is changing ("I'm proposing", "I've added", "locked in").
+CHANGE_CLAIM = re.compile(
+    r"\b(?:i['’]?m|i am|i['’]?ve|i have|i['’]?ll|i will)\s+(?:now\s+|also\s+|just\s+)?"
+    r"(?:propos|submit|rebuil|extend|add|mov|shift|replac|swap|remov|scrap)\w*"
+    r"|\blocked in\b|\bwill post\b|\bfor your approval\b",
+    re.IGNORECASE,
+)
+UNBACKED_CHANGE = (
+    "Application note, not from the learner: your reply says you are proposing or making a change to the plan, but "
+    "change_set and rebuild are both empty, so nothing would reach the learner. To propose it now, put the operations "
+    "in change_set (for example add_module and extend_plan), or fill rebuild for a plan not accepted yet. If you are "
+    "still asking the learner first, rewrite the reply so it asks and does not say the change is being made."
+)
+NOTHING_CHANGED = "Nothing in your plan has changed yet: no change came with that message. Ask again if you want it proposed."
+CHANGE_NOT_PROPOSED = "That change couldn't be proposed, so your plan is unchanged. Ask me again and I'll try another way."
+
+
+def unbacked_claim(turn: ChatTurn) -> bool:
+    """The reply announces a plan change but carries no change_set or rebuild for the application to act on."""
+    return not turn.change_set and not turn.rebuild.strip() and bool(CHANGE_CLAIM.search(turn.reply))
 
 
 class ServiceError(ValueError):
@@ -374,7 +395,18 @@ class LearningService:
         with variables(learner_message=message):
             turn = call_structured(self.runtime(), project_id=project.id, role="planner", purpose="chat",
                                    skills=["planner-core"], context=context, messages=messages, schema=ChatTurn)
+            if plan and unbacked_claim(turn):
+                self.trace.record("unbacked_change_claim", project_id=project.id, attempt=1, reply=turn.reply[:300])
+                turn = call_structured(
+                    self.runtime(), project_id=project.id, role="planner", purpose="chat", skills=["planner-core"],
+                    context=context, schema=ChatTurn,
+                    messages=[*messages, AIMessage(content=turn.reply), HumanMessage(content=UNBACKED_CHANGE)],
+                )
         self.say(project, "planner", turn.reply)
+        if plan and unbacked_claim(turn):
+            self.trace.record("unbacked_change_claim", project_id=project.id, attempt=2, reply=turn.reply[:300])
+            self.say(project, "system", NOTHING_CHANGED, "notice")
+            return
         rebuild = turn.rebuild.strip()
         if plan and not plan.versions and turn.change_set and not rebuild:
             rebuild = turn.reason or message  # edits to a plan not accepted yet: rebuild the proposal with them
@@ -384,7 +416,9 @@ class LearningService:
             self.say(project, "system", "Your plan is already accepted, so it can't be rebuilt from scratch here. "
                      "Ask for the changes you want and I'll propose them, or use Restart to build a new plan.", "notice")
         elif turn.change_set and plan and plan.versions:
-            self.route_change(project, plan, turn.change_set, trigger="learner", reason=turn.reason or message)
+            outcome = self.route_change(project, plan, turn.change_set, trigger="learner", reason=turn.reason or message)
+            if outcome["outcome"] == "rejected":  # the trace keeps the validation errors
+                self.say(project, "system", CHANGE_NOT_PROPOSED, "notice")
 
     def rebuild_proposed_plan(self, project: Project, plan: Plan, reason: str) -> None:
         """Replace a plan proposal that is not accepted yet: dismiss it with the reason, then build again."""

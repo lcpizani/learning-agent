@@ -71,7 +71,7 @@ def test_manifest_matches_build_plan():
     assert manifest["runtime"]["healthPath"] == "/healthz"
     assert manifest["network"] == {
         "classServices": [],
-        "publicHttpsDomains": ["api.openalex.org", "openlibrary.org", "en.wikipedia.org"],
+        "publicHttpsDomains": ["api.openalex.org", "openlibrary.org", "en.wikipedia.org", "www.googleapis.com"],
         "publicWeb": False,
     }
     assert manifest["storage"] == {"visitorMiB": 1, "schema": "chat.v1"}
@@ -81,7 +81,7 @@ def test_env_example_values_are_empty():
     lines = [l for l in (APP_ROOT / ".env.example").read_text().splitlines() if l.strip()]
     assert {l.split("=", 1)[0] for l in lines} == {
         "LEARNING_AGENT_MODE", "WORKSHOP_DEVELOPMENT_URL", "WORKSHOP_DEVELOPMENT_TOKEN",
-        "OPENALEX_MAILTO", "LOCAL_DATA_DIR", "MAX_MODEL_REQUESTS_PER_VISIT",
+        "OPENALEX_MAILTO", "YOUTUBE_API_KEY", "LOCAL_DATA_DIR", "MAX_MODEL_REQUESTS_PER_VISIT",
     }
     assert all(l.split("=", 1)[1] == "" for l in lines)
 

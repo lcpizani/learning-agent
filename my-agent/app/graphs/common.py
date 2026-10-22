@@ -210,13 +210,14 @@ def run_tools(
     max_calls: int,
 ) -> list[BaseMessage]:
     """Let the model search and read until it stops or reaches max_calls. Returns the new messages."""
-    model = _model_for(rt, project_id).bind_tools(toolbox.tools(tuple(tool_names)))
+    offered = toolbox.tools(tuple(tool_names))
+    model = _model_for(rt, project_id).bind_tools(offered)
     system = system_message(skills, context)
     transcript: list[BaseMessage] = list(messages)
     added: list[BaseMessage] = []
     calls = 0
     while True:
-        _record_request(rt, project_id, role, purpose, skills, [system, *transcript], tool_names)
+        _record_request(rt, project_id, role, purpose, skills, [system, *transcript], [t.name for t in offered])
         response = _invoke(rt, model, [system, *transcript], project_id=project_id, purpose=purpose)
         rt.trace.record("model_response", project_id=project_id, role=role, purpose=purpose,
                         content=str(response.content)[:MESSAGE_PREVIEW],

@@ -27,7 +27,7 @@
   },
   "network": {
     "classServices": [],
-    "publicHttpsDomains": ["api.openalex.org", "openlibrary.org", "en.wikipedia.org"],
+    "publicHttpsDomains": ["api.openalex.org", "openlibrary.org", "en.wikipedia.org", "www.googleapis.com"],
     "publicWeb": false
   },
   "storage": {"visitorMiB": 1, "schema": "chat.v1"},

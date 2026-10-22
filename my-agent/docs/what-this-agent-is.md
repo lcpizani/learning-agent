@@ -23,7 +23,7 @@ The top row runs once to build the plan. The middle row fires as the simulated o
 ## What a learner gets
 
 - **An intake interview.** It asks one question at a time: topic, focus (curiosity, research, industry or conversation), level, what you already know, your goal, weekly hours, timeframe and which days you study. It declines topics outside its scope, such as current affairs, and says why.
-- **A plan built from real sources.** Modules with goals, prerequisites and readings found in OpenAlex (papers), Open Library (books) and Wikipedia (articles). Retracted papers never make it in.
+- **A plan built from real sources.** Modules with goals, prerequisites and resources found in OpenAlex (papers), Open Library (books), Wikipedia (articles) and YouTube (lectures and talks). Beginner modules start with something that teaches, not a research paper. Retracted papers never make it in.
 - **A calendar.** Every module gets dated sessions on your study days, sized to your session length.
 - **Day-after check-ins.** The day after a session it asks whether you did it. A miss leads to a proposed new date; two misses in a row make it ask what got in the way before it suggests anything.
 - **Mastery checks.** At the end of a module it puts you in a realistic situation (for a research focus, explaining a paper's main claim and its weakness) and grades your answers. A fail proposes extra sessions on that module.
@@ -52,7 +52,7 @@ Two model roles share the work. The planner talks to you, researches and drafts.
 | --- | --- |
 | Workflows | Seven LangGraph graphs: intake, plan build, check-in, mastery, journal, radar and endings. Long flows pause for your answer and resume where they stopped. |
 | Plan build | Up to 12 research calls, a draft, code validation, then up to 2 review rounds where the planner fixes or defends each issue. |
-| Sources | OpenAlex for papers, Open Library for books, Wikipedia for articles. |
+| Sources | OpenAlex for papers, Open Library for books, Wikipedia for articles, YouTube for lectures (optional, needs `YOUTUBE_API_KEY`). |
 | Instructions | 13 Markdown skills, one per job and one per learning focus. |
 | Plan changes | A fixed set of 10 operations (move a session, add a resource, extend a module and so on), applied by pure code. |
 | App | Python 3.12 with FastAPI and a plain JavaScript dashboard. |

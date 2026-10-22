@@ -46,6 +46,8 @@ You can accept, edit or dismiss each proposal. Every accepted change creates a n
 
 ## How it is built
 
+For the full technical picture, see [architecture.md](architecture.md).
+
 Two model roles share the work. The planner talks to you, researches and drafts. A separate reviewer critiques plans and grades mastery checks, and it never sees the planner's conversation, so it judges the work rather than the pitch. Rules, dates and validation live in plain code, not in the model.
 
 | Part | What it is |

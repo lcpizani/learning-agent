@@ -52,7 +52,7 @@ Two model roles share the work. The planner talks to you, researches and drafts.
 | --- | --- |
 | Workflows | Seven LangGraph graphs: intake, plan build, check-in, mastery, journal, radar and endings. Long flows pause for your answer and resume where they stopped. |
 | Plan build | Up to 12 research calls, a draft, code validation, then up to 2 review rounds where the planner fixes or defends each issue. |
-| Sources | OpenAlex for papers, Open Library for books, Wikipedia for articles, YouTube for lectures (optional, needs `YOUTUBE_API_KEY`). |
+| Sources | OpenAlex for papers, Open Library for books, Wikipedia for articles, YouTube for lectures (optional, needs `YOUTUBE_API_KEY`; at most 20 videos per search, see [decisions](decisions.md)). |
 | Instructions | 13 Markdown skills, one per job and one per learning focus. |
 | Plan changes | A fixed set of 10 operations (move a session, add a resource, extend a module and so on), applied by pure code. |
 | App | Python 3.12 with FastAPI and a plain JavaScript dashboard. |

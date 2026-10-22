@@ -25,6 +25,8 @@ from app.tools.http import SourceError, source_client
 from app.trace import Trace
 
 OBSERVATION_LIMIT = 6000
+# A full page of videos needs more room than the other tools' results.
+OBSERVATION_LIMITS = {"search_videos": 9000}
 PLANNER_TOOLS = (
     "search_papers", "read_paper", "search_books", "read_book",
     "search_wikipedia", "read_wikipedia", "search_videos", "read_video", "read_plan_history", "read_skill",
@@ -59,7 +61,7 @@ class ReadWikipediaArgs(BaseModel):
 
 class SearchVideosArgs(BaseModel):
     query: str = Field(min_length=2, description="Keywords; adding 'lecture' or 'course' finds teaching videos")
-    limit: int = Field(default=5, ge=1, le=10)
+    limit: int = Field(default=youtube.MAX_RESULTS, ge=1, le=youtube.MAX_RESULTS)
 
 
 class VideoArgs(BaseModel):
@@ -86,7 +88,7 @@ DESCRIPTIONS = {
     "read_book": "Read one Open Library book: description, subjects and a table of contents when one exists. Never the book's content.",
     "search_wikipedia": "Search Wikipedia. Returns matching article titles with short snippets and word counts.",
     "read_wikipedia": "Read one Wikipedia article's summary and section names. Disambiguation pages are reported, not usable.",
-    "search_videos": "Search YouTube for lectures and talks by relevance. Returns item_id, title, channel, published date, trusted_channel (a known university or course channel) and a short description.",
+    "search_videos": f"Search YouTube for lectures and talks by relevance, up to {youtube.MAX_RESULTS} videos per search. Returns item_id, title, channel, published date, trusted_channel (a known university or course channel) and a short description.",
     "read_video": "Read one YouTube video: length in minutes, views, likes, captions, channel, trusted_channel and description. Never the video itself.",
     "read_plan_history": "Read this plan's past versions (what changed, why, how it was approved), dismissed proposals with reasons, and sessions moved before.",
     "read_skill": "Read the instructions for a role, a focus or the topic scope.",
@@ -98,10 +100,10 @@ ARGS = {
 }
 
 
-def compact(value: Any) -> str:
+def compact(value: Any, limit: int = OBSERVATION_LIMIT) -> str:
     text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
-    if len(text) > OBSERVATION_LIMIT:
-        text = text[: OBSERVATION_LIMIT - 40] + '…","truncated":true}'
+    if len(text) > limit:
+        text = text[: limit - 40] + '…","truncated":true}'
     return text
 
 
@@ -214,7 +216,7 @@ class ToolBox:
                                "hint": "Continue with the other sources and tell the learner which one was missing."}
             except skills.UnknownSkill as error:
                 observation = {"error": str(error)}
-        text = compact(observation)
+        text = compact(observation, OBSERVATION_LIMITS.get(name, OBSERVATION_LIMIT))
         if self.trace:
             self.trace.record("tool_call", project_id=self.project.id, tool=name, args=raw_args, result=text[:2000],
                               error="error" in observation)

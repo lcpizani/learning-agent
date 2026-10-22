@@ -22,8 +22,11 @@ from app.schemas import SourceItem
 from app.tools.http import SourceError, get_json
 
 BASE = "https://www.googleapis.com/youtube/v3"
+# At most 20 videos per search, for now (see docs/decisions.md). A search costs
+# 100 quota units whatever its size, and the API allows up to 50.
+MAX_RESULTS = 20
 DESCRIPTION_LIMIT = 1500
-SNIPPET_LIMIT = 200
+SNIPPET_LIMIT = 120
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 DURATION = re.compile(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?")
 

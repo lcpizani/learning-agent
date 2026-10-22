@@ -54,8 +54,8 @@ funding, a model and a session ceiling, and create a token. Copy
 or share `.env`.
 
 Video lectures are optional. To turn them on, create a YouTube Data API v3 key
-in Google Cloud and set `YOUTUBE_API_KEY` in `.env`. A search uses 100 of the
-free 10,000 daily quota units. Without a key the planner uses papers, books and
+in Google Cloud and set `YOUTUBE_API_KEY` in `.env`. A search returns at most 20
+videos (see `docs/decisions.md`) and uses 100 of the free 10,000 daily quota units. Without a key the planner uses papers, books and
 Wikipedia only.
 
 ```sh

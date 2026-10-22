@@ -11,7 +11,7 @@ from app.schemas import AddResource, LearnerItem, Plan, Project
 from app.domain import versions
 from app.tools.http import RecordedTransport, recording_key, source_client
 from app.tools.openalex import rebuild_abstract
-from app.tools.youtube import MAX_RESULTS, duration_minutes, video_id
+from app.tools.youtube import MAX_RESULTS, assess_video, duration_minutes, video_id
 from app.tools.registry import PLANNER_TOOLS, REVIEWER_TOOLS, ToolBox
 from app.trace import Trace
 from tests.domain_fixtures import NOW, accepted_plan
@@ -221,7 +221,8 @@ def test_search_videos_unescapes_titles_and_flags_trusted_channels():
     b = box()
     result = call(b, "search_videos", query="reinforcement learning lecture", limit=5)
     first, second = result["results"][:2]
-    assert set(first) == {"item_id", "title", "channel", "published", "trusted_channel", "description"}
+    assert set(first) == {"item_id", "title", "channel", "published", "trusted_channel", "duration_minutes", "views",
+                          "likes", "quality", "description"}
     assert first["item_id"] == "youtube:synthVid001" and first["trusted_channel"] is True
     assert first["published"] == "2023-02-14"
     assert second["title"] == "Markov Decision Processes & Bellman Equations, Explained"
@@ -267,6 +268,11 @@ def test_video_durations():
 
 def test_a_full_page_of_videos_fits_in_one_observation():
     def page(request):
+        if request.url.path.endswith("/videos"):  # the one statistics request for the whole page
+            assert len(request.url.params["id"].split(",")) == 20
+            return httpx.Response(200, json={"items": [
+                {"id": f"longVideo{n:02d}", "contentDetails": {"duration": "PT1H2M", "caption": "true"},
+                 "statistics": {"viewCount": "1234567", "likeCount": "45678"}} for n in range(20)]})
         assert request.url.params["maxResults"] == "20"
         hits = [{"id": {"kind": "youtube#video", "videoId": f"longVideo{n:02d}"},
                  "snippet": {"publishedAt": "2024-01-01T00:00:00Z", "channelId": "UCxxxxxxxxxxxxxxxxxxxxxx",
@@ -280,3 +286,47 @@ def test_a_full_page_of_videos_fits_in_one_observation():
     assert "truncated" not in text
     assert len(json.loads(text)["results"]) == 20
     assert "Invalid arguments for search_videos" in call(b, "search_videos", query="markets", limit=21)["error"]
+
+
+def test_search_videos_scores_each_hit_with_one_statistics_request():
+    transport = RecordedTransport()
+    b = box(transport=transport)
+    results = call(b, "search_videos", query="reinforcement learning lecture", limit=5)["results"]
+    assert sum("/youtube/v3/videos?" in r for r in transport.requests) == 1
+    mit, explainer, clickbait = results
+    assert mit["duration_minutes"] == 65 and mit["views"] == 812345 and mit["quality"]["rating"] == "strong"
+    assert explainer["likes"] is None and explainer["quality"]["rating"] == "good"  # hidden likes are neutral
+    assert clickbait["quality"]["rating"] == "weak" and "clickbait" in clickbait["quality"]["why"]
+    assert b.cache["youtube:synthVid001"].signals["quality"] == "strong"
+
+
+def test_search_videos_without_statistics_still_returns_results():
+    def no_stats(request):
+        if request.url.path.endswith("/videos"):
+            return httpx.Response(500)
+        return httpx.Response(200, json={"items": [{"id": {"videoId": "plainVideo1"}, "snippet": {
+            "publishedAt": "2024-01-01T00:00:00Z", "channelId": "UCx", "channelTitle": "Someone", "title": "History of football"}}]})
+
+    b = development_box({"YOUTUBE_API_KEY": "k"}, httpx.MockTransport(no_stats))
+    [hit] = call(b, "search_videos", query="history of football")["results"]
+    assert hit["views"] is None and hit["quality"] == {"score": 50, "rating": "good", "why": "no statistics"}
+    assert not b.failed_sources
+
+
+def test_a_liked_popular_video_from_any_channel_beats_a_weak_university_one():
+    today = datetime(2026, 10, 22, tzinfo=UTC)
+    ordinary = assess_video(title="The Rise and Fall of Every Football Era Explained", trusted=False,
+                            published="2024-05-01", views=900_000, likes=36_000, minutes=22, captions=True, today=today)
+    university = assess_video(title="Lecture 7", trusted=True, published="2015-01-01", views=900, likes=3,
+                              minutes=3, today=today)
+    assert ordinary["rating"] == "strong" and university["rating"] == "weak"
+    assert ordinary["score"] > university["score"]
+
+
+def test_clickbait_titles():
+    today = datetime(2026, 10, 22, tzinfo=UTC)
+    for title in ("Make $10,000 a Month With RL Trading Bots!!", "GET RICH WITH TRADING SIGNALS",
+                  "You won't believe this football secret"):
+        assert "clickbait" in assess_video(title=title, trusted=False, published=None, today=today)["why"], title
+    assert "clickbait" not in assess_video(title="Why 4-4-2 died: a tactical history", trusted=False,
+                                           published=None, today=today)["why"]

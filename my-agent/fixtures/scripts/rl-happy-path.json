@@ -120,6 +120,23 @@
     "content": "I have enough for four modules: foundations, value methods, policy gradients and critical reading."
    }
   ],
+  "plan.videos": [
+   {
+    "content": "Now the lectures.",
+    "tool_calls": [
+     {
+      "name": "search_videos",
+      "args": {
+       "query": "reinforcement learning lecture",
+       "limit": 5
+      }
+     }
+    ]
+   },
+   {
+    "content": "The MIT lecture is strong and opens the foundations module. The Markov decision process explainer is good backup; the trading-bot video is clickbait."
+   }
+  ],
   "plan.draft": [
    {
     "structured": {
@@ -130,6 +147,11 @@
        "goal": "Explain the agent-environment loop, returns, value functions and Markov decision processes.",
        "prerequisites": [],
        "resources": [
+        {
+         "item_id": "youtube:synthVid001",
+         "role": "core",
+         "note": "Watch first: MIT's introduction lecture, split across the first two sessions."
+        },
         {
          "item_id": "wikipedia:Reinforcement learning",
          "role": "core",
@@ -606,6 +628,7 @@
   "mastery.turn",
   "plan.draft",
   "plan.research",
-  "plan.review"
+  "plan.review",
+  "plan.videos"
  ]
 }

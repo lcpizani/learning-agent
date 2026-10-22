@@ -12,7 +12,7 @@ from app.graphs.common import AgentFailure
 from app.graphs.plan_build import MAX_RESEARCH_CALLS, run_plan_build
 from app.schemas import PlanContent, Profile, Project
 from app.tools.http import RecordedTransport, source_client
-from app.tools.registry import ToolBox
+from app.tools.registry import VIDEO_TOOLS, ToolBox
 from tests.graph_helpers import runtime
 
 SETTINGS = load_settings({"LEARNING_AGENT_MODE": "fixture"})
@@ -68,7 +68,7 @@ def test_pass_at_once_produces_a_validated_plan():
     assert [r["round"] for r in result["review_log"]] == [1] and result["review_log"][0]["verdict"] == "pass"
     cited = {r.item_id for m in content.modules for r in m.resources}
     assert cited <= set(toolbox.cache)
-    assert len(toolbox.calls) == 11
+    assert len(toolbox.calls) == 12  # 11 research calls and one video search
     kinds = [e["kind"] for e in rt.trace.since(0)]
     assert kinds.count("review_round") == 1 and "validation_passed" in kinds
 
@@ -175,12 +175,14 @@ def test_research_stops_at_twelve_tool_calls():
     research = [{"content": "", "tool_calls": many}] + copy.deepcopy(BASE["replies"]["plan.research"])
     # Only the twelve searches ran, so the draft can cite only what they returned.
     small = {"modules": [
-        {"id": "m1", "title": "Foundations", "goal": "g", "resources": [{"item_id": "openalex:W2121863487"}],
+        {"id": "m1", "title": "Foundations", "goal": "g",
+         "resources": [{"item_id": "youtube:synthVid001"}, {"item_id": "openalex:W2121863487"}],
          "session_count": 3, "session_minutes": 60},
         {"id": "m2", "title": "Deep RL", "goal": "g", "prerequisites": ["m1"],
          "resources": [{"item_id": "openalex:W3100366369"}], "session_count": 3, "session_minutes": 60}]}
     result, rt, model, toolbox = build(script(**{"plan.research": research, "plan.draft": [{"structured": small}]}))
-    assert len(toolbox.calls) == MAX_RESEARCH_CALLS
+    assert len([c for c in toolbox.calls if c not in VIDEO_TOOLS]) == MAX_RESEARCH_CALLS
+    assert toolbox.calls[-1] == "search_videos"  # videos have their own calls, so the full budget never crowds them out
     assert sum(1 for purpose, _ in model.received if purpose == "plan.research") == 1  # moved straight to draft
     assert any(e["kind"] == "tool_limit" for e in rt.trace.since(0))
     assert result["content"]
@@ -233,6 +235,10 @@ def test_niche_topic_broadens_once_and_says_the_plan_is_thin():
                     {"name": "search_books", "args": {"query": "medieval falconry", "limit": 5}},
                     {"name": "read_wikipedia", "args": {"title": "Falconry"}}]},
                 {"content": "That is all there is."}],
+            "plan.videos": [
+                {"content": "", "tool_calls": [
+                    {"name": "search_videos", "args": {"query": "medieval icelandic falconry lecture", "limit": 5}}]},
+                {"content": "No video found."}],
             "plan.draft": [{"structured": {"notes": "Sources on this topic are scarce, so this plan is thin.", "modules": [
                 {"id": "m1", "title": "Falconry and its history", "goal": "g",
                  "resources": [{"item_id": "wikipedia:Falconry"}, {"item_id": "openlibrary:/works/OL37967699W"}],
@@ -249,3 +255,72 @@ def test_niche_topic_broadens_once_and_says_the_plan_is_thin():
     assert narrow["results"] == [] and "broader" in narrow["note"]
     assert toolbox.calls.count("search_books") == 3  # narrow, broadened once, and this check
     assert "thin" in result["notes"]
+
+
+def without_videos(plan):
+    for module in plan["modules"]:
+        module["resources"] = [r for r in module["resources"] if not r["item_id"].startswith("youtube:")]
+
+
+def test_videos_are_searched_in_their_own_step():
+    result, rt, model, toolbox = build("rl-happy-path")
+    assert "search_videos" in toolbox.calls
+    video_requests = [m for purpose, m in model.received if purpose == "plan.videos"]
+    assert video_requests and "Videos are required" in video_requests[0][-1].content
+    research_tools = [e["tools_offered"] for e in rt.trace.since(0)
+                      if e["kind"] == "model_request" and e["purpose"] == "plan.research"]
+    assert not any(set(VIDEO_TOOLS) & set(offered) for offered in research_tools)
+    assert "youtube:synthVid001" in json.dumps(result["content"])
+
+
+def test_planner_that_skips_videos_is_asked_once_more():
+    data = script(**{"plan.videos": [
+        {"content": "The papers and books are enough."},
+        {"content": "", "tool_calls": [{"name": "search_videos", "args": {"query": "reinforcement learning lecture", "limit": 5}}]},
+        {"content": "The MIT lecture fits the foundations."},
+    ]})
+    result, rt, model, toolbox = build(data)
+    assert [e["kind"] for e in rt.trace.since(0)].count("video_nudge") == 1
+    assert toolbox.calls.count("search_videos") == 1
+    nudge = [m for purpose, m in model.received if purpose == "plan.videos"][1][-1]
+    assert "not optional" in nudge.content
+    assert result["content"]
+
+
+def test_draft_without_a_video_is_sent_back_with_the_videos_found():
+    data = script(**{"plan.draft": [{"structured": draft(without_videos)}], "plan.fix": [{"structured": draft()}]})
+    result, rt, model, _ = build(data)
+    failure = [e for e in rt.trace.since(0) if e["kind"] == "validation_failure"][0]
+    assert "cites no video" in failure["errors"][0] and "youtube:synthVid001" in failure["errors"][0]
+    assert "synthVid003" not in failure["errors"][0]  # the clickbait video is weak, never suggested
+    assert "youtube:synthVid001" in json.dumps(result["content"])
+
+
+def test_no_usable_video_means_no_video_requirement():
+    data = script(**{
+        "plan.videos": [
+            {"content": "", "tool_calls": [{"name": "search_videos", "args": {"query": "unrecorded lecture", "limit": 5}}]},
+            {"content": "YouTube had nothing."}],
+        "plan.draft": [{"structured": draft(without_videos)}],
+    })
+    result, rt, _, _ = build(data)
+    assert not [e for e in rt.trace.since(0) if e["kind"] == "validation_failure"]
+    assert result["failed_sources"] == ["YouTube"] and result["content"]
+
+
+def test_revise_without_issues_is_asked_to_name_them():
+    data = script(**{"plan.review": [review("revise"), review("revise", FRINGE_ISSUE), review("pass")],
+                     "plan.revise": [revision([{"issue_id": "i1", "action": "fixed", "reason": "Removed it."}])]})
+    result, rt, model, _ = build(data)
+    assert [e["kind"] for e in rt.trace.since(0)].count("review_without_issues") == 1
+    follow_up = [m for purpose, m in model.received if purpose == "plan.review"][1][-1]
+    assert "listed no issues" in follow_up.content
+    assert [(r["round"], r["verdict"]) for r in result["review_log"]] == [(1, "revise"), (2, "pass")]
+    assert result["review_log"][0]["planner_responses"][0]["issue_id"] == "i1"
+
+
+def test_revise_without_issues_twice_finalizes():
+    data = script(**{"plan.review": [review("revise"), review("revise")]})
+    result, rt, model, _ = build(data)
+    assert sum(1 for purpose, _ in model.received if purpose == "plan.review") == 2
+    assert [r["verdict"] for r in result["review_log"]] == ["revise"] and result["content"]

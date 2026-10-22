@@ -33,7 +33,7 @@ const NEXT_DAY_NEWS = {
 };
 const PROGRESS_STEPS = {
   "intake.scope": "Checking the topic", "intake.profile": "Reading your answers", "intake.derived": "Reading your answers",
-  "plan.research": "Researching sources", "plan.draft": "Drafting your plan", "plan.fix": "Fixing the draft",
+  "plan.research": "Researching sources", "plan.videos": "Finding videos", "plan.draft": "Drafting your plan", "plan.fix": "Fixing the draft",
   "plan.review": "Checking the plan", "plan.review.read": "Checking the plan", "plan.revise": "Improving the plan",
   "change.review": "Checking the change", "checkin.question": "Preparing a check-in", "checkin.history": "Checking your plan history",
   "checkin.result": "Reading your answer", "mastery.script": "Preparing the check", "mastery.turn": "Thinking",

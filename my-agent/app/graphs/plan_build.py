@@ -1,6 +1,6 @@
 """Plan build with review, the core graph.
 
-    research -> draft -> validate -> review --pass--> finalize
+    research -> videos -> draft -> validate -> review --pass--> finalize
                            |  ^         |
                  invalid:  |  |         revise, round < 2
                  one fix   v  |         v
@@ -8,12 +8,17 @@
                                     revise at round 2 -> planner_revise -> validate -> finalize
 
 - research: the planner, with its core, research and focus skills, searches and
-  reads (at most 12 tool calls). Skim, then read.
+  reads papers, books and Wikipedia (at most 12 tool calls). Skim, then read.
+- videos: when video tools are on, a separate step with its own budget (at most
+  4 calls) searches YouTube for the plan's modules. Videos are required, so a
+  planner that answers without searching is asked once more.
 - draft: a DraftPlan citing only item_ids from the source cache.
 - validate (code): cached items, no retracted paper, acyclic prerequisites,
-  weekly load, session days within the timeframe. One fix request on failure.
+  weekly load, session days within the timeframe, and at least one video when
+  the search found one that is not weak. One fix request on failure.
 - review: the reviewer gets the profile, the draft and the cited items'
-  metadata, never the planner's messages, and may call its read tools.
+  metadata, never the planner's messages, and may call its read tools. A
+  "revise" verdict without issues is sent back once to list them.
 - planner_revise: the planner answers every issue. After 2 review rounds the
   latest plan goes forward with each open concern's recorded response.
 - finalize (code): schedule sessions and return the content and review log.
@@ -25,21 +30,30 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any, TypedDict
 
-from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 
 from app.domain.validate import schedule_draft, validate_draft
 from app.graphs.common import AgentFailure, Runtime, call_structured, run_tools
 from app.schemas import DraftPlan, PlannerRevision, Profile, ReviewResult, ReviewRound
-from app.tools.registry import REVIEWER_TOOLS, ToolBox
+from app.tools.registry import REVIEWER_TOOLS, VIDEO_TOOLS, ToolBox
 
 MAX_RESEARCH_CALLS = 12
 MAX_REVIEW_ROUNDS = 2
 MAX_REVIEWER_READS = 4
+MAX_VIDEO_CALLS = 4
 RESEARCH_TOOLS = (
-    "search_papers", "read_paper", "search_books", "read_book", "search_wikipedia", "read_wikipedia",
-    "search_videos", "read_video", "read_skill",
+    "search_papers", "read_paper", "search_books", "read_book", "search_wikipedia", "read_wikipedia", "read_skill",
+)
+VIDEO_ASK = (
+    "Now find videos. Videos are required in this plan: search YouTube for each module you have in mind "
+    "(add 'lecture', 'explained' or 'documentary' to the words), and read only a video you are unsure of. "
+    "Judge each by its quality rating and why, not by the channel alone: a well-liked, popular video from an "
+    "ordinary channel is fine. Skip weak ones. Stop when every module has a video."
+)
+VIDEO_NUDGE = (
+    "You have not searched for videos. They are not optional: call search_videos now, once for each main module."
 )
 
 
@@ -100,6 +114,27 @@ def build_plan_graph(rt: Runtime, toolbox: ToolBox):
         )
         return {"planner_messages": [start, *added], "round": 0, "review_log": [], "fixed": False, "final": False}
 
+    def videos(state: PlanBuildState) -> dict:
+        if not toolbox.available("search_videos"):
+            return {}
+        ask = HumanMessage(content=VIDEO_ASK)
+        before = len(toolbox.calls)
+        common = dict(rt=rt, project_id=state["project_id"], role="planner", purpose="plan.videos",
+                      skills=planner_skills(state), context=_planner_context(rt, state), toolbox=toolbox,
+                      tool_names=VIDEO_TOOLS)
+        added = run_tools(messages=[*state["planner_messages"], ask], max_calls=MAX_VIDEO_CALLS, **common)
+        searched = "search_videos" in toolbox.calls[before:]
+        if searched:
+            return {"planner_messages": [ask, *added]}
+        left = MAX_VIDEO_CALLS - (len(toolbox.calls) - before)
+        if left <= 0:
+            return {"planner_messages": [ask, *added]}
+        rt.trace.record("video_nudge", project_id=state["project_id"])
+        nudge = HumanMessage(content=VIDEO_NUDGE)
+        more = run_tools(messages=[*state["planner_messages"], ask, *added, nudge],
+                         max_calls=left, **common)
+        return {"planner_messages": [ask, *added, nudge, *more]}
+
     def draft(state: PlanBuildState) -> dict:
         ask = HumanMessage(content="Now write the plan as a DraftPlan. Cite only item_ids your tools returned.")
         plan = call_structured(
@@ -108,8 +143,25 @@ def build_plan_graph(rt: Runtime, toolbox: ToolBox):
         )
         return {"planner_messages": [ask], "draft": plan.model_dump(mode="json"), "fixed": False, "notes": plan.notes}
 
+    def video_errors(plan: DraftPlan) -> list[str]:
+        """Videos are required whenever the search found one worth watching."""
+        if not toolbox.available("search_videos"):
+            return []
+        cited = {r.item_id for m in plan.modules for r in m.resources}
+        if any(toolbox.cache.get(i) is not None and toolbox.cache[i].kind == "video" for i in cited):
+            return []
+        usable = sorted(
+            (i for i in toolbox.cache.values() if i.kind == "video" and i.signals.get("quality") != "weak"),
+            key=lambda i: -(i.signals.get("quality_score") or 0),
+        )
+        if not usable:
+            return []
+        found = ", ".join(f"{i.id} ({i.title})" for i in usable[:5])
+        return [f"The plan cites no video. Videos are required: add at least one to a foundation module. Found: {found}."]
+
     def validate(state: PlanBuildState) -> dict:
-        errors = validate_draft(DraftPlan.model_validate(state["draft"]), profile_of(state), toolbox.cache)
+        draft_plan = DraftPlan.model_validate(state["draft"])
+        errors = validate_draft(draft_plan, profile_of(state), toolbox.cache) + video_errors(draft_plan)
         if errors:
             rt.trace.record("validation_failure", project_id=state["project_id"], role="planner",
                             purpose="plan.validate", errors=errors, fixed_before=state.get("fixed", False))
@@ -162,12 +214,24 @@ def build_plan_graph(rt: Runtime, toolbox: ToolBox):
             context=f"Review round {number} of at most {MAX_REVIEW_ROUNDS}.", messages=[brief], toolbox=toolbox,
             tool_names=REVIEWER_TOOLS, max_calls=MAX_REVIEWER_READS,
         )
+        ask = HumanMessage(content="Return your ReviewResult: a verdict and a list of issues.")
         result = call_structured(
             rt, project_id=state["project_id"], role="reviewer", purpose="plan.review", skills=skills,
-            context=f"Review round {number} of at most {MAX_REVIEW_ROUNDS}.",
-            messages=[brief, *reads, HumanMessage(content="Return your ReviewResult: a verdict and a list of issues.")],
+            context=f"Review round {number} of at most {MAX_REVIEW_ROUNDS}.", messages=[brief, *reads, ask],
             schema=ReviewResult,
         )
+        if result.verdict == "revise" and not result.issues:
+            # Without issues there is nothing to revise, and the reviewer's concern would be dropped as a pass.
+            # Asked once; the same answer again finalizes as before.
+            rt.trace.record("review_without_issues", project_id=state["project_id"], round=number)
+            result = call_structured(
+                rt, project_id=state["project_id"], role="reviewer", purpose="plan.review", skills=skills,
+                context=f"Review round {number} of at most {MAX_REVIEW_ROUNDS}.",
+                messages=[brief, *reads, ask, AIMessage(content=result.model_dump_json()), HumanMessage(content=(
+                    'Your verdict is "revise" but you listed no issues, so the planner has nothing to fix. List every '
+                    'issue (id, severity, target, text), or return verdict "pass" if the plan is fine.'))],
+                schema=ReviewResult,
+            )
         entry = ReviewRound(round=number, verdict=result.verdict, issues=result.issues)
         rt.trace.record("review_round", project_id=state["project_id"], round=number, verdict=result.verdict,
                         issues=[i.model_dump() for i in result.issues])
@@ -220,11 +284,12 @@ def build_plan_graph(rt: Runtime, toolbox: ToolBox):
         return {"content": content.model_dump(mode="json"), "failed_sources": sorted(toolbox.failed_sources)}
 
     graph = StateGraph(PlanBuildState)
-    for name, node in [("research", research), ("draft", draft), ("validate", validate), ("fix", fix), ("fail", fail),
+    for name, node in [("research", research), ("videos", videos), ("draft", draft), ("validate", validate), ("fix", fix), ("fail", fail),
                        ("review", review), ("planner_revise", planner_revise), ("finalize", finalize)]:
         graph.add_node(name, node)
     graph.add_edge(START, "research")
-    graph.add_edge("research", "draft")
+    graph.add_edge("research", "videos")
+    graph.add_edge("videos", "draft")
     graph.add_edge("draft", "validate")
     graph.add_conditional_edges("validate", after_validate, ["fix", "fail", "review", "finalize"])
     graph.add_edge("fix", "validate")

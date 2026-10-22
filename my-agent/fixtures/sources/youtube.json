@@ -57,6 +57,53 @@
    }
   },
   {
+   "key": "GET www.googleapis.com/youtube/v3/videos?id=synthVid001%2CsynthVid002%2CsynthVid003&part=contentDetails%2Cstatistics",
+   "status": 200,
+   "body": {
+    "kind": "youtube#videoListResponse",
+    "items": [
+     {
+      "kind": "youtube#video",
+      "id": "synthVid001",
+      "contentDetails": {
+       "duration": "PT1H4M37S",
+       "caption": "true"
+      },
+      "statistics": {
+       "viewCount": "812345",
+       "commentCount": "0",
+       "likeCount": "15342"
+      }
+     },
+     {
+      "kind": "youtube#video",
+      "id": "synthVid002",
+      "contentDetails": {
+       "duration": "PT38M5S",
+       "caption": "false"
+      },
+      "statistics": {
+       "viewCount": "120450",
+       "commentCount": "0"
+      }
+     },
+     {
+      "kind": "youtube#video",
+      "id": "synthVid003",
+      "contentDetails": {
+       "duration": "PT9M12S",
+       "caption": "false"
+      },
+      "statistics": {
+       "viewCount": "3021",
+       "commentCount": "0",
+       "likeCount": "88"
+      }
+     }
+    ]
+   }
+  },
+  {
    "key": "GET www.googleapis.com/youtube/v3/videos?id=synthVid001&part=snippet%2CcontentDetails%2Cstatistics",
    "status": 200,
    "body": {

@@ -10,7 +10,7 @@ build spec live in the "My Agent: Design Doc" Claude Doc; [docs/what-this-agent-
 ### What it does
 
 - **Intake:** an interview form with every question at once, gated by the topic scope. The planner reads the answers in one call and judges breadth, subtopics and level; schedule, focus and approval rules come from the form as given. The answers are kept on the plan and prefill the next form.
-- **Plan build:** the planner searches and reads OpenAlex, Open Library, Wikipedia and, when `YOUTUBE_API_KEY` is set, YouTube lectures (at most 12 tool calls), drafts a plan, code validates it, and an internal reviewer checks it for up to 2 rounds. You accept, edit or reject it.
+- **Plan build:** the planner searches and reads OpenAlex, Open Library and Wikipedia (at most 12 tool calls), then, when `YOUTUBE_API_KEY` is set, YouTube in a separate step (at most 4 calls; every plan needs a video when a good one exists, judged by a quality score, not only by channel), drafts a plan, code validates it, and an internal reviewer checks it for up to 2 rounds. You accept, edit or reject it.
 - **Proposals and versions:** every change is a proposal. Your approval rules (Ask me everything, Small stuff is fine, Hands-off, or custom) decide what applies on its own. Every version is kept and can be restored.
 - **Tracking:** a check-in the day after each session, a mastery check at the end of each module (written and graded by the reviewer, delivered by the planner), and a prompt when the plan ends.
 - **Radar:** new papers on your modules at your cadence, at most 3 per sweep.
@@ -53,9 +53,9 @@ funding, a model and a session ceiling, and create a token. Copy
 `.env.example` to `.env` and fill in the gateway URL and token. Never commit
 or share `.env`.
 
-Video lectures are optional. To turn them on, create a YouTube Data API v3 key
+Videos need a key. To turn them on, create a YouTube Data API v3 key
 in Google Cloud and set `YOUTUBE_API_KEY` in `.env`. A search returns at most 20
-videos (see `docs/decisions.md`) and uses 100 of the free 10,000 daily quota units. Without a key the planner uses papers, books and
+videos with their length and statistics (see `docs/decisions.md`) and uses 101 of the free 10,000 daily quota units. Without a key the planner uses papers, books and
 Wikipedia only.
 
 ```sh

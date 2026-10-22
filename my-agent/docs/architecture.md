@@ -217,7 +217,7 @@ Used for research (planner, at most 12 calls), reviewer reads (at most 4) and th
 | `search_papers` / `read_paper` | OpenAlex | Title, year, citations, venue, authors, retracted; abstract, topics, open-access link | ✓ | read only |
 | `search_books` / `read_book` | Open Library | Authors, first year, editions, subjects, ratings; description, table of contents | ✓ | read only |
 | `search_wikipedia` / `read_wikipedia` | Wikipedia | Titles and snippets; summary and section names, disambiguation reported | ✓ | read only |
-| `search_videos` / `read_video` | YouTube Data API v3 | Channel, date, trusted channel flag; length, views, likes, captions, description | ✓ (only with a key) | read only |
+| `search_videos` / `read_video` | YouTube Data API v3 | Channel, date, trusted channel flag, length, views, likes, quality score and rating (search fetches statistics for all hits in one request); captions and full description on read | ✓ (only with a key) | read only |
 | `read_plan_history` | The plan record | Past versions, dismissed proposals with reasons | ✓ (check-ins) | |
 | `read_skill` | `skills/` | One skill's text | ✓ | ✓ |
 
@@ -225,7 +225,7 @@ Every tool is a deterministic function with no model inside. `ToolBox.call()` va
 
 Keyword searches always use relevance order, never citation sort, because citation sort surfaces unrelated, heavily cited work.
 
-The video tools exist only when `YOUTUBE_API_KEY` is set (or in fixture mode). Without a key they are left out of the model's tool list, and a direct call returns "not set up". Videos from MIT OpenCourseWare, Yale Courses, Stanford Online and Khan Academy are flagged `trusted_channel` by channel ID.
+The video tools exist only when `YOUTUBE_API_KEY` is set (or in fixture mode). Without a key they are left out of the model's tool list, and a direct call returns "not set up". Videos from MIT OpenCourseWare, Yale Courses, Stanford Online and Khan Academy are flagged `trusted_channel` by channel ID. Every video also gets a `quality` score from 0 to 100 (strong 70+, good 45-69, weak below 45) from likes per view, views for its age, length, captions, the trusted channel as a bonus and a clickbait penalty; see `docs/decisions.md`.
 
 ### 8.2 HTTP
 
@@ -268,21 +268,24 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    research["research<br/>planner + tools, ≤ 12 calls"] --> draft["draft<br/>DraftPlan"]
+    research["research<br/>planner + text tools, ≤ 12 calls"] --> videos["videos<br/>planner + video tools, ≤ 4 calls"]
+    videos --> draft["draft<br/>DraftPlan"]
     draft --> validate{"validate<br/>(code)"}
     validate -- "invalid, first time" --> fix["fix<br/>planner corrects"]
     fix --> validate
     validate -- "invalid again" --> fail["fail<br/>AgentFailure"]
     validate -- "valid, round < 2, not final" --> review["review<br/>reviewer reads ≤ 4, ReviewResult"]
     validate -- "valid, final or round 2 done" --> finalize
-    review -- "pass or no issues" --> finalize["finalize<br/>schedule sessions (code)"]
+    review -- "pass, or no issues after one follow-up" --> finalize["finalize<br/>schedule sessions (code)"]
     review -- "revise" --> revise["planner_revise<br/>PlannerRevision: fixed or kept, per issue"]
     revise --> validate
 ```
 
-- **Research:** skills `planner-core`, `planner-research` and the focus skill. The context carries the profile, the capacity, "what to build" and anything to keep (learner items, known modules).
+- **Research:** skills `planner-core`, `planner-research` and the focus skill. The context carries the profile, the capacity, "what to build" and anything to keep (learner items, known modules). Papers, books and Wikipedia only.
+- **Videos:** when the video tools are on, the planner searches YouTube in its own step, with its own 4 calls, so the research budget never crowds videos out. A planner that answers without searching gets one nudge (`video_nudge` in the trace).
 - **Validate (`domain/validate.py`):** module ids unique; every non-known module has resources and at least one session; session length within the learner's; every agent item in the source cache and not retracted; prerequisites exist, come first and have no cycle; the draft schedules onto the learner's session days within the timeframe and weekly hours.
-- **Review:** the reviewer sees the profile, the draft and cited items' metadata, never the planner's messages. It may call the read tools.
+- **Validate, videos:** when video tools are on and a video not rated weak was found, the draft must cite at least one video; the error lists the best ones for the fix step.
+- **Review:** the reviewer sees the profile, the draft and cited items' metadata, never the planner's messages. It may call the read tools. A `revise` verdict with no issues is sent back once to name them (`review_without_issues` in the trace); the same answer again finalizes.
 - **Revise:** the planner must answer every issue as `fixed` or `kept` with a reason (checked by code). After round 2 its decision is final.
 - **Finalize:** `schedule_draft()` places sessions on free session days in order, within weekly capacity.
 

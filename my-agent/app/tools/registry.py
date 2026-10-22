@@ -25,8 +25,8 @@ from app.tools.http import SourceError, source_client
 from app.trace import Trace
 
 OBSERVATION_LIMIT = 6000
-# A full page of videos needs more room than the other tools' results.
-OBSERVATION_LIMITS = {"search_videos": 9000}
+# A full page of videos, each with its length, statistics and quality, needs more room than other results.
+OBSERVATION_LIMITS = {"search_videos": 14000}
 PLANNER_TOOLS = (
     "search_papers", "read_paper", "search_books", "read_book",
     "search_wikipedia", "read_wikipedia", "search_videos", "read_video", "read_plan_history", "read_skill",
@@ -88,8 +88,8 @@ DESCRIPTIONS = {
     "read_book": "Read one Open Library book: description, subjects and a table of contents when one exists. Never the book's content.",
     "search_wikipedia": "Search Wikipedia. Returns matching article titles with short snippets and word counts.",
     "read_wikipedia": "Read one Wikipedia article's summary and section names. Disambiguation pages are reported, not usable.",
-    "search_videos": f"Search YouTube for lectures and talks by relevance, up to {youtube.MAX_RESULTS} videos per search. Returns item_id, title, channel, published date, trusted_channel (a known university or course channel) and a short description.",
-    "read_video": "Read one YouTube video: length in minutes, views, likes, captions, channel, trusted_channel and description. Never the video itself.",
+    "search_videos": f"Search YouTube for lectures and talks by relevance, up to {youtube.MAX_RESULTS} videos per search. Returns item_id, title, channel, published date, length in minutes, views, likes, trusted_channel (a known university or course channel), quality (a 0-100 score, a strong/good/weak rating and why) and a short description.",
+    "read_video": "Read one YouTube video: length in minutes, views, likes, captions, channel, trusted_channel, quality (score, rating and why) and the full description. Never the video itself.",
     "read_plan_history": "Read this plan's past versions (what changed, why, how it was approved), dismissed proposals with reasons, and sessions moved before.",
     "read_skill": "Read the instructions for a role, a focus or the topic scope.",
 }

@@ -34,3 +34,17 @@ def test_development_mode_runs_the_scope_gate_through_the_gateway(tmp_path):
     assert "scope" in body["messages"][0]["content"].lower()
     assert request.headers["X-Workshop-Expected-Profile"] == "deepseek-auto"
     assert service.budget.used == 1
+
+
+def test_a_refused_bootstrap_fails_the_run_without_crashing_the_page(tmp_path):
+    refusal = {"error": {"message": "Development access requires its distinct member-bound capability"}}
+    gateway = httpx.MockTransport(lambda request: httpx.Response(403, json=refusal))
+    settings = load_settings({"WORKSHOP_DEVELOPMENT_URL": "https://gw.test/api/development",
+                              "WORKSHOP_DEVELOPMENT_TOKEN": "not-a-token", "LOCAL_DATA_DIR": str(tmp_path)})
+    service = LearningService(settings, SqliteStore(tmp_path / "records.sqlite"),
+                              broker=BrokerClient(settings, transport=gateway))
+    client = TestClient(create_app(settings, service), raise_server_exceptions=False)
+    response = client.post("/api/projects", json={"message": "Teach me reinforcement learning"})
+    assert response.status_code != 500
+    assert "not-a-token" not in response.text
+    assert client.get("/api/state").status_code == 200

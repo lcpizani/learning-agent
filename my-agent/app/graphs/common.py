@@ -86,6 +86,14 @@ def _invoke(rt: Runtime, runnable, messages: list[BaseMessage], *, project_id: s
         raise AgentFailure(f"The model request failed ({type(error).__name__}).") from error
 
 
+def _model_for(rt: Runtime, project_id: str) -> BaseChatModel:
+    """A refused gateway (bad token, no allowance) fails the run honestly instead of crashing the request."""
+    try:
+        return rt.model_for(project_id)
+    except BrokerError as error:
+        raise AgentFailure(str(error)) from error
+
+
 def call_structured(
     rt: Runtime,
     *,
@@ -99,7 +107,7 @@ def call_structured(
     validate: Callable[[T], list[str]] | None = None,
 ) -> T:
     """One structured output. On invalid output the model gets exactly one corrective request quoting the errors."""
-    model = rt.model_for(project_id)
+    model = _model_for(rt, project_id)
     runnable = model.with_structured_output(schema, method="function_calling", include_raw=True)
     conversation = [system_message(skills, context), *messages]
     for attempt in (1, 2):
@@ -145,7 +153,7 @@ def run_tools(
     max_calls: int,
 ) -> list[BaseMessage]:
     """Let the model search and read until it stops or reaches max_calls. Returns the new messages."""
-    model = rt.model_for(project_id).bind_tools(toolbox.tools(tuple(tool_names)))
+    model = _model_for(rt, project_id).bind_tools(toolbox.tools(tuple(tool_names)))
     system = system_message(skills, context)
     transcript: list[BaseMessage] = list(messages)
     added: list[BaseMessage] = []

@@ -40,10 +40,16 @@ class Settings:
     base_url: str | None = None
     token: str | None = None
     run_id: str | None = None
+    youtube_api_key: str = ""
 
     @property
     def scripted(self) -> bool:
         return self.mode is Mode.FIXTURE
+
+    @property
+    def videos_enabled(self) -> bool:
+        """Video tools need a YouTube key; the scripted fixture replays recordings instead."""
+        return bool(self.youtube_api_key) or self.scripted
 
     @property
     def user_agent(self) -> str:
@@ -120,4 +126,5 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         base_url=base_url.rstrip("/") if base_url else None,
         token=token or None,
         run_id=run_id or None,
+        youtube_api_key=_value(env, "YOUTUBE_API_KEY"),
     )

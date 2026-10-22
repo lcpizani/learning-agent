@@ -42,6 +42,7 @@ const PROGRESS_STEPS = {
 const TOOL_STEPS = {
   search_papers: "Searching papers", read_paper: "Reading a paper", search_books: "Searching books",
   read_book: "Reading a book description", search_wikipedia: "Searching Wikipedia", read_wikipedia: "Reading an article",
+  search_videos: "Searching lectures and videos", read_video: "Checking a video's details",
   read_plan_history: "Checking your plan history", read_skill: "Reading instructions",
 };
 
@@ -530,7 +531,9 @@ function moduleCard(p, pl, m) {
   const resources = h("ul", { class: "resources" });
   for (const ref of m.resources) {
     const item = itemOf(ref.item_id);
-    const meta = [item.authors && item.authors.length ? item.authors.slice(0, 2).join(", ") : "", item.year || ""].filter(Boolean).join(" · ");
+    const minutes = item.kind === "video" && item.signals ? item.signals.duration_minutes : null;
+    const meta = [item.authors && item.authors.length ? item.authors.slice(0, 2).join(", ") : "", item.year || "",
+      minutes ? `${minutes} min video` : ""].filter(Boolean).join(" · ");
     resources.append(h("li", {},
       h("div", { class: "resource-main" },
         item.url ? h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, item.title) : h("span", {}, item.title),
@@ -570,7 +573,7 @@ function addOwnForm(m) {
   const title = h("input", { placeholder: "Title", "aria-label": "Title" });
   const author = h("input", { placeholder: "Author", "aria-label": "Author" });
   const url = h("input", { placeholder: "Link (optional)", "aria-label": "Link" });
-  const kind = h("select", { "aria-label": "Kind" }, h("option", { value: "book" }, "Book"), h("option", { value: "paper" }, "Paper"), h("option", { value: "article" }, "Article"));
+  const kind = h("select", { "aria-label": "Kind" }, h("option", { value: "book" }, "Book"), h("option", { value: "paper" }, "Paper"), h("option", { value: "article" }, "Article"), h("option", { value: "video" }, "Video"));
   const role = h("select", { "aria-label": "Role" }, h("option", { value: "core" }, "Core"), h("option", { value: "optional" }, "Optional"));
   const form = h("div", { class: "panel stack", hidden: true });
   const save = () => {

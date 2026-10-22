@@ -10,7 +10,7 @@ build spec live in the "My Agent: Design Doc" Claude Doc; [docs/what-this-agent-
 ### What it does
 
 - **Intake:** a one-question-at-a-time interview, gated by the topic scope, that ends in a profile and proposed approval rules.
-- **Plan build:** the planner searches and reads OpenAlex, Open Library and Wikipedia (at most 12 tool calls), drafts a plan, code validates it, and an internal reviewer checks it for up to 2 rounds. You accept, edit or reject it.
+- **Plan build:** the planner searches and reads OpenAlex, Open Library, Wikipedia and, when `YOUTUBE_API_KEY` is set, YouTube lectures (at most 12 tool calls), drafts a plan, code validates it, and an internal reviewer checks it for up to 2 rounds. You accept, edit or reject it.
 - **Proposals and versions:** every change is a proposal. Your approval rules (Ask me everything, Small stuff is fine, Hands-off, or custom) decide what applies on its own. Every version is kept and can be restored.
 - **Tracking:** a check-in the day after each session, a mastery check at the end of each module (written and graded by the reviewer, delivered by the planner), and a prompt when the plan ends.
 - **Radar:** new papers on your modules at your cadence, at most 3 per sweep.
@@ -41,8 +41,10 @@ check. "Teach me about the government of Iran" shows the scope decline.
 The scripts live in `fixtures/scripts/` (one per scenario, picked from your
 first message). The source responses in `fixtures/sources/` were recorded
 once from the live public APIs with `fixtures/record_sources.py` (free, no
-model calls); `synthetic-injection.json` is the one made-up fixture, for the
-hidden-instruction test case.
+model calls). Two are made up: `synthetic-injection.json`, for the
+hidden-instruction test case, and `youtube.json`, shaped like YouTube Data API
+responses until it is recorded with a key
+(`YOUTUBE_API_KEY=... uv run --locked python fixtures/record_sources.py youtube`).
 
 ### Run with real models (development gateway, spends allowance)
 
@@ -50,6 +52,11 @@ In the class app store, open **Account → Local development token**, choose
 funding, a model and a session ceiling, and create a token. Copy
 `.env.example` to `.env` and fill in the gateway URL and token. Never commit
 or share `.env`.
+
+Video lectures are optional. To turn them on, create a YouTube Data API v3 key
+in Google Cloud and set `YOUTUBE_API_KEY` in `.env`. A search uses 100 of the
+free 10,000 daily quota units. Without a key the planner uses papers, books and
+Wikipedia only.
 
 ```sh
 uv run --locked --env-file .env python -m app.main

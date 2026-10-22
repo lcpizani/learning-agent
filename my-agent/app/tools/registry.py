@@ -1,9 +1,10 @@
-"""The eight read-only tools, as LangChain tools the agents can call.
+"""The read-only tools, as LangChain tools the agents can call.
 
 Every tool is a deterministic call with no model inside. It returns compact,
 capped JSON, writes every returned item into the project's source cache (plan
 validation depends on it), and turns network errors and invalid arguments into
-an error observation the model can react to.
+an error observation the model can react to. The video tools are offered only
+when the settings enable them (a YouTube key, or the scripted fixture).
 """
 
 from __future__ import annotations
@@ -15,20 +16,21 @@ from typing import Any
 
 import httpx
 from langchain_core.tools import StructuredTool
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from app.config import Settings
 from app.schemas import Plan, Project, SourceItem
-from app.tools import history, openalex, openlibrary, skills, wikipedia
+from app.tools import history, openalex, openlibrary, skills, wikipedia, youtube
 from app.tools.http import SourceError, source_client
 from app.trace import Trace
 
 OBSERVATION_LIMIT = 6000
 PLANNER_TOOLS = (
     "search_papers", "read_paper", "search_books", "read_book",
-    "search_wikipedia", "read_wikipedia", "read_plan_history", "read_skill",
+    "search_wikipedia", "read_wikipedia", "search_videos", "read_video", "read_plan_history", "read_skill",
 )
-REVIEWER_TOOLS = ("read_paper", "read_book", "read_wikipedia", "read_skill")
+REVIEWER_TOOLS = ("read_paper", "read_book", "read_wikipedia", "read_video", "read_skill")
+VIDEO_TOOLS = ("search_videos", "read_video")
 
 
 class SearchPapersArgs(BaseModel):
@@ -55,6 +57,20 @@ class ReadWikipediaArgs(BaseModel):
     title: str = Field(min_length=1, description="The exact article title, or its wikipedia: item_id")
 
 
+class SearchVideosArgs(BaseModel):
+    query: str = Field(min_length=2, description="Keywords; adding 'lecture' or 'course' finds teaching videos")
+    limit: int = Field(default=5, ge=1, le=10)
+
+
+class VideoArgs(BaseModel):
+    item_id: str = Field(min_length=3, description="An item_id returned by search_videos, or a YouTube link")
+
+    @field_validator("item_id")
+    @classmethod
+    def known_video(cls, value: str) -> str:
+        return youtube.item_id(youtube.video_id(value))
+
+
 class HistoryArgs(BaseModel):
     limit: int = Field(default=10, ge=1, le=20)
 
@@ -70,13 +86,15 @@ DESCRIPTIONS = {
     "read_book": "Read one Open Library book: description, subjects and a table of contents when one exists. Never the book's content.",
     "search_wikipedia": "Search Wikipedia. Returns matching article titles with short snippets and word counts.",
     "read_wikipedia": "Read one Wikipedia article's summary and section names. Disambiguation pages are reported, not usable.",
+    "search_videos": "Search YouTube for lectures and talks by relevance. Returns item_id, title, channel, published date, trusted_channel (a known university or course channel) and a short description.",
+    "read_video": "Read one YouTube video: length in minutes, views, likes, captions, channel, trusted_channel and description. Never the video itself.",
     "read_plan_history": "Read this plan's past versions (what changed, why, how it was approved), dismissed proposals with reasons, and sessions moved before.",
     "read_skill": "Read the instructions for a role, a focus or the topic scope.",
 }
 ARGS = {
     "search_papers": SearchPapersArgs, "read_paper": ItemArgs, "search_books": SearchBooksArgs, "read_book": ItemArgs,
-    "search_wikipedia": SearchWikipediaArgs, "read_wikipedia": ReadWikipediaArgs, "read_plan_history": HistoryArgs,
-    "read_skill": SkillArgs,
+    "search_wikipedia": SearchWikipediaArgs, "read_wikipedia": ReadWikipediaArgs, "search_videos": SearchVideosArgs,
+    "read_video": VideoArgs, "read_plan_history": HistoryArgs, "read_skill": SkillArgs,
 }
 
 
@@ -159,6 +177,15 @@ class ToolBox:
                 else:
                     merge_item(self.cache, item)
                 return result
+            case "search_videos":
+                results, items = youtube.search_videos(self.http, self.settings.youtube_api_key, args.query, args.limit)
+                for item in items:
+                    merge_item(self.cache, item)
+                return {"results": results} if results else {"results": [], "note": "No videos matched; try broader words."}
+            case "read_video":
+                result, item = youtube.read_video(self.http, self.settings.youtube_api_key, args.item_id)
+                merge_item(self.cache, item)
+                return result
             case "read_plan_history":
                 return history.read_plan_history(self.plan, args.limit)
             case "read_skill":
@@ -172,6 +199,8 @@ class ToolBox:
             self.on_call(name)
         if name not in ARGS:
             observation = {"error": f"There is no tool named {name}."}
+        elif not self.available(name):
+            observation = {"error": "Video search is not set up in this app. Use papers, books and Wikipedia."}
         else:
             try:
                 args = ARGS[name].model_validate(raw_args or {})
@@ -191,6 +220,9 @@ class ToolBox:
                               error="error" in observation)
         return text
 
+    def available(self, name: str) -> bool:
+        return name not in VIDEO_TOOLS or self.settings.videos_enabled
+
     def tools(self, names: tuple[str, ...]) -> list[StructuredTool]:
         def make(tool_name: str) -> StructuredTool:
             def run(**kwargs: Any) -> str:
@@ -200,7 +232,7 @@ class ToolBox:
                 func=run, name=tool_name, description=DESCRIPTIONS[tool_name], args_schema=ARGS[tool_name]
             )
 
-        return [make(n) for n in names]
+        return [make(n) for n in names if self.available(n)]
 
     def planner_tools(self) -> list[StructuredTool]:
         return self.tools(PLANNER_TOOLS)

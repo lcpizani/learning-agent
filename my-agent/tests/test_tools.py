@@ -1,4 +1,4 @@
-"""Milestone 3: the eight read-only tools, on recorded responses (no network)."""
+"""Milestone 3: the read-only tools, on recorded responses (no network)."""
 
 import json
 from datetime import UTC, datetime
@@ -11,6 +11,7 @@ from app.schemas import AddResource, LearnerItem, Plan, Project
 from app.domain import versions
 from app.tools.http import RecordedTransport, recording_key, source_client
 from app.tools.openalex import rebuild_abstract
+from app.tools.youtube import duration_minutes, video_id
 from app.tools.registry import PLANNER_TOOLS, REVIEWER_TOOLS, ToolBox
 from app.trace import Trace
 from tests.domain_fixtures import NOW, accepted_plan
@@ -43,7 +44,7 @@ def no_network(monkeypatch):
 def test_tool_sets():
     b = box()
     assert [t.name for t in b.planner_tools()] == list(PLANNER_TOOLS)
-    assert [t.name for t in b.reviewer_tools()] == ["read_paper", "read_book", "read_wikipedia", "read_skill"]
+    assert [t.name for t in b.reviewer_tools()] == ["read_paper", "read_book", "read_wikipedia", "read_video", "read_skill"]
     assert set(REVIEWER_TOOLS) < set(PLANNER_TOOLS)
 
 
@@ -182,3 +183,83 @@ def test_results_are_capped():
     for name, args in [("search_papers", {"query": "reinforcement learning", "limit": 10}),
                        ("read_wikipedia", {"title": "Reinforcement learning"})]:
         assert len(b.call(name, args)) <= 6000
+
+
+def development_box(env: dict[str, str], transport=None):
+    settings = load_settings({"LEARNING_AGENT_MODE": "development", "WORKSHOP_DEVELOPMENT_URL": "https://gateway.invalid",
+                              "WORKSHOP_DEVELOPMENT_TOKEN": "t", **env})
+    project = Project(id="p", title="t", last_learner_activity_at=datetime.now(UTC), created_at=datetime.now(UTC))
+    return ToolBox(settings, project, http=source_client(settings, transport or RecordedTransport()))
+
+
+def test_video_tools_need_a_youtube_key():
+    b = development_box({})
+    assert not b.settings.videos_enabled
+    names = [t.name for t in b.planner_tools()]
+    assert "search_videos" not in names and "read_video" not in names
+    assert "read_video" not in [t.name for t in b.reviewer_tools()]
+    result = call(b, "search_videos", query="reinforcement learning lecture")
+    assert "not set up" in result["error"] and not b.failed_sources
+    keyed = development_box({"YOUTUBE_API_KEY": "k"})
+    assert [t.name for t in keyed.planner_tools()] == list(PLANNER_TOOLS)
+
+
+def test_youtube_key_is_sent_but_never_recorded():
+    class Spy(RecordedTransport):
+        def handle_request(self, request):
+            self.sent = str(request.url)
+            return super().handle_request(request)
+
+    spy = Spy()
+    result = call(development_box({"YOUTUBE_API_KEY": "secret-key-123"}, spy), "read_video", item_id="youtube:synthVid001")
+    assert "key=secret-key-123" in spy.sent
+    assert result["title"] == "Lecture 1: Introduction to Reinforcement Learning"
+    assert not any("secret-key-123" in key for key in spy.requests)
+
+
+def test_search_videos_unescapes_titles_and_flags_trusted_channels():
+    b = box()
+    result = call(b, "search_videos", query="reinforcement learning lecture", limit=5)
+    first, second = result["results"][:2]
+    assert set(first) == {"item_id", "title", "channel", "published", "trusted_channel", "description"}
+    assert first["item_id"] == "youtube:synthVid001" and first["trusted_channel"] is True
+    assert first["published"] == "2023-02-14"
+    assert second["title"] == "Markov Decision Processes & Bellman Equations, Explained"
+    assert second["trusted_channel"] is False
+    item = b.cache["youtube:synthVid001"]
+    assert item.kind == "video" and item.authors == ["MIT OpenCourseWare"] and item.year == 2023
+    assert item.url == "https://www.youtube.com/watch?v=synthVid001"
+
+
+def test_read_video_reports_length_views_and_hidden_likes():
+    b = box()
+    video = call(b, "read_video", item_id="youtube:synthVid001")
+    assert video["duration_minutes"] == 65 and video["views"] == 812345 and video["likes"] == 15342
+    assert video["captions"] is True and video["trusted_channel"] is True
+    assert b.cache["youtube:synthVid001"].signals["duration_minutes"] == 65
+    hidden = call(b, "read_video", item_id="youtube:synthVid002")
+    assert hidden["likes"] is None and hidden["captions"] is False
+
+
+def test_read_video_accepts_links_and_rejects_other_ids():
+    b = box()
+    assert call(b, "read_video", item_id="https://www.youtube.com/watch?v=synthVid002&t=30s")["item_id"] == "youtube:synthVid002"
+    assert call(b, "read_video", item_id="youtu.be/synthVid003")["channel"] == "Get Rich With AI"
+    assert video_id("https://m.youtube.com/embed/synthVid001") == "synthVid001"
+    assert "Invalid arguments for read_video" in call(b, "read_video", item_id="openalex:W2107726111")["error"]
+    assert "Invalid arguments for read_video" in call(b, "read_video", item_id="https://example.com/watch?v=synthVid001")["error"]
+
+
+def test_missing_video_is_an_observation():
+    b = box()
+    result = call(b, "read_video", item_id="youtube:missingVid0")
+    assert result["error"] == "YouTube is unavailable right now (not found)."
+    assert "youtube:missingVid0" not in b.cache
+
+
+def test_video_durations():
+    assert duration_minutes("PT1H4M37S") == 65
+    assert duration_minutes("PT45S") == 1
+    assert duration_minutes("P1DT2H") == 1560
+    assert duration_minutes("P0D") == 0
+    assert duration_minutes("PT") is None and duration_minutes(None) is None and duration_minutes("1:02:03") is None

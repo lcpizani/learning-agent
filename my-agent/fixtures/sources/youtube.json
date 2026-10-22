@@ -1,0 +1,154 @@
+{
+ "label": "SYNTHETIC, not recorded: made-up videos shaped like YouTube Data API v3 responses (the MIT OpenCourseWare channel id is real; the videos are not). Replayed only in the scripted fixture. Record the real thing with YOUTUBE_API_KEY=... fixtures/record_sources.py youtube.",
+ "recordings": [
+  {
+   "key": "GET www.googleapis.com/youtube/v3/search?maxResults=5&part=snippet&q=reinforcement+learning+lecture&type=video",
+   "status": 200,
+   "body": {
+    "kind": "youtube#searchListResponse",
+    "pageInfo": {
+     "totalResults": 3,
+     "resultsPerPage": 5
+    },
+    "items": [
+     {
+      "kind": "youtube#searchResult",
+      "id": {
+       "kind": "youtube#video",
+       "videoId": "synthVid001"
+      },
+      "snippet": {
+       "publishedAt": "2023-02-14T15:00:12Z",
+       "channelId": "UCEBb1b_L6zDS3xTUrIALZOw",
+       "title": "Lecture 1: Introduction to Reinforcement Learning",
+       "description": "An introduction to agents, rewards, policies and value functions. License: Creative Commons BY-NC-SA.",
+       "channelTitle": "MIT OpenCourseWare"
+      }
+     },
+     {
+      "kind": "youtube#searchResult",
+      "id": {
+       "kind": "youtube#video",
+       "videoId": "synthVid002"
+      },
+      "snippet": {
+       "publishedAt": "2021-09-03T10:30:00Z",
+       "channelId": "UCsynthetic00000000000a",
+       "title": "Markov Decision Processes &amp; Bellman Equations, Explained",
+       "description": "A whiteboard walkthrough of states, actions, transitions and the Bellman equation.",
+       "channelTitle": "Synthetic Study Channel"
+      }
+     },
+     {
+      "kind": "youtube#searchResult",
+      "id": {
+       "kind": "youtube#video",
+       "videoId": "synthVid003"
+      },
+      "snippet": {
+       "publishedAt": "2025-06-01T00:00:00Z",
+       "channelId": "UCsynthetic00000000000b",
+       "title": "Make $10,000 a Month With RL Trading Bots!!",
+       "description": "Copy my bot and start earning today. Link in bio.",
+       "channelTitle": "Get Rich With AI"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "key": "GET www.googleapis.com/youtube/v3/videos?id=synthVid001&part=snippet%2CcontentDetails%2Cstatistics",
+   "status": 200,
+   "body": {
+    "kind": "youtube#videoListResponse",
+    "items": [
+     {
+      "kind": "youtube#video",
+      "id": "synthVid001",
+      "snippet": {
+       "publishedAt": "2023-02-14T15:00:12Z",
+       "channelId": "UCEBb1b_L6zDS3xTUrIALZOw",
+       "title": "Lecture 1: Introduction to Reinforcement Learning",
+       "description": "An introduction to agents, rewards, policies and value functions. License: Creative Commons BY-NC-SA.",
+       "channelTitle": "MIT OpenCourseWare"
+      },
+      "contentDetails": {
+       "duration": "PT1H4M37S",
+       "caption": "true"
+      },
+      "statistics": {
+       "viewCount": "812345",
+       "commentCount": "0",
+       "likeCount": "15342"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "key": "GET www.googleapis.com/youtube/v3/videos?id=synthVid002&part=snippet%2CcontentDetails%2Cstatistics",
+   "status": 200,
+   "body": {
+    "kind": "youtube#videoListResponse",
+    "items": [
+     {
+      "kind": "youtube#video",
+      "id": "synthVid002",
+      "snippet": {
+       "publishedAt": "2021-09-03T10:30:00Z",
+       "channelId": "UCsynthetic00000000000a",
+       "title": "Markov Decision Processes & Bellman Equations, Explained",
+       "description": "A whiteboard walkthrough of states, actions, transitions and the Bellman equation.",
+       "channelTitle": "Synthetic Study Channel"
+      },
+      "contentDetails": {
+       "duration": "PT38M5S",
+       "caption": "false"
+      },
+      "statistics": {
+       "viewCount": "120450",
+       "commentCount": "0"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "key": "GET www.googleapis.com/youtube/v3/videos?id=synthVid003&part=snippet%2CcontentDetails%2Cstatistics",
+   "status": 200,
+   "body": {
+    "kind": "youtube#videoListResponse",
+    "items": [
+     {
+      "kind": "youtube#video",
+      "id": "synthVid003",
+      "snippet": {
+       "publishedAt": "2025-06-01T00:00:00Z",
+       "channelId": "UCsynthetic00000000000b",
+       "title": "Make $10,000 a Month With RL Trading Bots!!",
+       "description": "Copy my bot and start earning today. Link in bio.",
+       "channelTitle": "Get Rich With AI"
+      },
+      "contentDetails": {
+       "duration": "PT9M12S",
+       "caption": "false"
+      },
+      "statistics": {
+       "viewCount": "3021",
+       "commentCount": "0",
+       "likeCount": "88"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "key": "GET www.googleapis.com/youtube/v3/videos?id=missingVid0&part=snippet%2CcontentDetails%2Cstatistics",
+   "status": 200,
+   "body": {
+    "kind": "youtube#videoListResponse",
+    "items": []
+   }
+  }
+ ]
+}

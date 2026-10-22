@@ -37,7 +37,10 @@ from app.tools.registry import REVIEWER_TOOLS, ToolBox
 MAX_RESEARCH_CALLS = 12
 MAX_REVIEW_ROUNDS = 2
 MAX_REVIEWER_READS = 4
-RESEARCH_TOOLS = ("search_papers", "read_paper", "search_books", "read_book", "search_wikipedia", "read_wikipedia", "read_skill")
+RESEARCH_TOOLS = (
+    "search_papers", "read_paper", "search_books", "read_book", "search_wikipedia", "read_wikipedia",
+    "search_videos", "read_video", "read_skill",
+)
 
 
 class PlanBuildState(TypedDict, total=False):

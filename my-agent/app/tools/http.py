@@ -15,7 +15,7 @@ from app.config import APP_ROOT, Settings
 
 TIMEOUT = httpx.Timeout(15.0)
 RECORDINGS_DIR = APP_ROOT / "fixtures" / "sources"
-IGNORED_PARAMS = {"mailto"}
+IGNORED_PARAMS = {"mailto", "key"}
 
 
 class SourceError(RuntimeError):
@@ -30,7 +30,7 @@ DATED_FILTER = re.compile(r"from_publication_date:\d{4}-\d{2}-\d{2}")
 
 
 def recording_key(method: str, url: str) -> str:
-    """A stable key for a request: method, host, path and sorted query, without mailto.
+    """A stable key for a request: method, host, path and sorted query, without mailto or an API key.
 
     Dated radar searches replay one recording whatever the simulated date is.
     """

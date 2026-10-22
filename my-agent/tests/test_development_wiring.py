@@ -31,6 +31,8 @@ def test_development_mode_runs_the_scope_gate_through_the_gateway(tmp_path):
     [request] = broker.model_requests()
     body = json.loads(request.content)
     assert body["model"] == "deepseek/deepseek-v4.1-flash" and body["tools"][0]["function"]["name"] == "ScopeDecision"
+    assert body["tool_choice"] == "auto"  # reasoning models refuse a forced tool
+    assert "parallel_tool_calls" not in body
     assert "scope" in body["messages"][0]["content"].lower()
     assert request.headers["X-Workshop-Expected-Profile"] == "deepseek-auto"
     assert service.budget.used == 1

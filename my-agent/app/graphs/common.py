@@ -14,8 +14,9 @@ from datetime import date
 from typing import Any, TypeVar
 
 from langchain_core.language_models import BaseChatModel
+from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.broker import BrokerError
 from app.domain.budget import Budget, BudgetExhausted
@@ -94,6 +95,26 @@ def _model_for(rt: Runtime, project_id: str) -> BaseChatModel:
         raise AgentFailure(str(error)) from error
 
 
+def _structured(model: BaseChatModel, schema: type[T]) -> Runnable:
+    """Offer the schema as a tool with tool_choice "auto" and parse the call here.
+
+    Forcing a named tool is refused by reasoning models such as Claude with thinking on,
+    so the model is asked, not forced; a missing call gets the usual one correction.
+    """
+    bound = model.bind_tools([schema], tool_choice="auto")
+
+    def parse(message: AIMessage) -> dict[str, Any]:
+        calls = [c for c in message.tool_calls if c["name"] == schema.__name__]
+        if not calls:
+            return {"raw": message, "parsed": None, "parsing_error": None}
+        try:
+            return {"raw": message, "parsed": schema.model_validate(calls[0]["args"]), "parsing_error": None}
+        except ValidationError as error:
+            return {"raw": message, "parsed": None, "parsing_error": error}
+
+    return bound | RunnableLambda(parse)
+
+
 def call_structured(
     rt: Runtime,
     *,
@@ -108,8 +129,8 @@ def call_structured(
 ) -> T:
     """One structured output. On invalid output the model gets exactly one corrective request quoting the errors."""
     model = _model_for(rt, project_id)
-    runnable = model.with_structured_output(schema, method="function_calling", include_raw=True)
-    conversation = [system_message(skills, context), *messages]
+    runnable = _structured(model, schema)
+    conversation = [system_message(skills, f"{context}\n\nAnswer by calling the {schema.__name__} tool."), *messages]
     for attempt in (1, 2):
         _record_request(rt, project_id, role, purpose, skills, conversation, [schema.__name__])
         result = _invoke(rt, runnable, conversation, project_id=project_id, purpose=purpose)

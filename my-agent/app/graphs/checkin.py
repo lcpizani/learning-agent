@@ -36,6 +36,8 @@ def session_context(plan: Plan, module: Module, session: Session, *, today, prev
     if patterns:
         lines.append("Learner patterns: " + "; ".join(patterns))
     lines.append("Plan profile: " + plan.profile.model_dump_json())
+    lines.append("If the learner explicitly asks for a plan change beyond this session (a module, the timeframe, "
+                 "the structure), put their request in plan_change_request; the plan chat proposes it.")
     return "\n".join(lines)
 
 

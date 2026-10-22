@@ -288,25 +288,33 @@ flowchart TD
 
 The service then stores the review log, inherits completed modules for a derived plan, and creates a **draft proposal** (`trigger="intake"`). The learner accepts, edits or rejects it.
 
-### 9.3 Chat (`LearningService._chat_chat`)
+### 9.3 Chat (`LearningService.plan_chat_turn`)
 
-The free conversation. One `ChatTurn` per learner message, with skill `planner-core`, the last 12 messages, recent journal entries, learner patterns, the profile and the current or proposed plan.
+The free conversation, and the one place where the learner's requests become plan changes. `_chat_chat` calls `plan_chat_turn`, and check-ins and mastery checks hand explicit requests to it too (sections 9.4 and 9.5). One `ChatTurn` per message, with skill `planner-core`, the last 12 messages, recent journal entries, learner patterns, the profile, the current or proposed plan, and any pending change proposals with their ids.
+
+`ChatTurn` fields: `reply`, `learner_asked_for_change`, `waiting_for_answer`, `change_set`, `reason`, `replaces_proposal_id` and `rebuild`.
 
 ```mermaid
 flowchart TD
-    msg["Learner message"] --> turn["ChatTurn<br/>reply · change_set · rebuild"]
-    turn --> claim{"reply claims a change<br/>but carries none?"}
-    claim -- "yes, first time" --> correct["one corrective ChatTurn"] --> claim2{"still unbacked?"}
-    claim2 -- "yes" --> notice["reply + notice:<br/>'Nothing in your plan has changed yet'"]
-    claim -- "no" --> route
-    claim2 -- "no" --> route{"plan state"}
+    msg["Learner message<br/>(or a request handed over)"] --> turn["ChatTurn"]
+    turn --> check{"chat_turn_problem?"}
+    check -- "yes, first time" --> correct["one corrective ChatTurn<br/>quoting the problem"] --> check2{"still a problem?"}
+    check2 -- "yes" --> notice["reply + notice:<br/>'Nothing in your plan has changed yet'"]
+    check -- "no" --> route
+    check2 -- "no" --> route{"plan state"}
     route -- "not accepted + rebuild or change_set" --> rebuild["rebuild_proposed_plan<br/>(dismiss draft, run plan build)"]
-    route -- "accepted + rebuild" --> refuse["notice: can't rebuild an accepted plan"]
     route -- "accepted + change_set" --> pipeline["route_change"]
     pipeline -- "rejected" --> rnotice["notice: change couldn't be proposed"]
+    pipeline -- "proposed or applied,<br/>replaces_proposal_id set" --> dismiss["dismiss the old proposal:<br/>'Replaced by a newer request in chat'"]
 ```
 
-The unbacked-claim guard exists because models sometimes say "I'm proposing this now" without filling `change_set`. The application acts only on typed fields, never on the wording. Chat has no search tools, so a module added from chat can only cite items already in the plan, or start with none.
+`chat_turn_problem` finds three problems, each answered with one corrective request:
+
+- **Nothing to act on:** the learner asked for a change (`learner_asked_for_change`) or the reply announces one ("I'm proposing", "locked in"…), but `change_set` and `rebuild` are empty. A planner that truly needs one answer first sets `waiting_for_answer` and asks it.
+- **Rebuild on an accepted plan:** not available, so the planner writes the change as operations instead (for example `remove_module` and `add_module`, or `add_module` with `before_module_id` to put a new module first).
+- **Unknown `replaces_proposal_id`:** it must name a pending change proposal.
+
+The guard exists because models sometimes agree to a change, or even say "I'm proposing this now", without filling `change_set`. The application acts only on typed fields, never on the wording. See [decisions.md](decisions.md). Chat has no search tools, so a module added from chat can only cite items already in the plan, or start with none.
 
 ### 9.4 Check-in (`graphs/checkin.py`)
 
@@ -315,14 +323,15 @@ Triggered the day after a scheduled session, at the learner's check-in hour.
 1. `trigger_checkin` asks a `CheckInQuestion`, records a `CheckIn`, opens a `checkin` session and adds a notification.
 2. The learner answers. `_chat_checkin` runs `CheckInResult` (outcome `done` / `partial` / `not_done`, optional change set). If the session moved before, the planner first gets one `read_plan_history` call.
 3. **Two misses in a row:** the first result's change set is set aside (traced as `change_held`), and the planner asks why first.
-4. The session status is updated in place (tracking data, not a new version). A change set goes through `route_change` with `trigger="checkin"`.
+4. The session status is updated in place (tracking data, not a new version). A change set goes through `route_change` with `trigger="checkin"`. If it is rejected, the learner is told.
+5. **Bigger requests:** if the learner asks for a change beyond this session (a module, the timeframe, the structure), the result carries it in `plan_change_request`. After the check-in closes, `hand_over_change_request` passes it to `plan_chat_turn`, which sees the whole plan and proposes it.
 
 ### 9.5 Mastery check (`graphs/mastery.py`)
 
 Triggered when every session of a non-known module is resolved and the module has no grade since it finished.
 
 1. **Script (reviewer):** `MasteryScript`, made of a situation, a persona, 2 to 4 points to probe, pass criteria and `max_turns`, written from the module and its resources' summaries.
-2. **Deliver (planner):** one `MasteryTurn` per learner reply, in the planner's own voice, until `done` or `max_turns`.
+2. **Deliver (planner):** one `MasteryTurn` per learner reply, in the planner's own voice, until `done` or `max_turns`. If the learner asks for a plan change mid-check, the turn carries it in `plan_change_request`; `plan_chat_turn` proposes it and the check carries on.
 3. **Grade (reviewer):** `MasteryGrade` on the transcript only.
 4. A pass is recorded. A fail proposes a revisit: `extend_module` by 2 sessions, preceded by `extend_plan` by 1 week when no slot is free, through `route_change` with `trigger="mastery"`.
 
@@ -357,7 +366,7 @@ All plan changes use a fixed vocabulary of 10 operations (`schemas.py`), each ap
 | `swap_resource` | Replace one item with another | |
 | `mark_known` | Mark a module as known (no sessions needed) | |
 | `extend_module` | Add sessions to a module in free slots | ✓ |
-| `add_module` | Insert a new module (optionally after another), with sessions | ✓ |
+| `add_module` | Insert a new module at the end, after another (sessions in free days) or before another (sessions take the earliest days from tomorrow and the later modules' upcoming sessions move back in order) | ✓ |
 | `remove_module` | Remove a module and drop it from others' prerequisites | ✓ |
 | `extend_plan` | Add weeks to the timeframe | ✓ |
 | `restore_version` | Replace content with a past version's | ✓ |
@@ -496,7 +505,7 @@ The model is chosen on the platform (`workshop-app.json` lists the selectable mo
 
 ## 15. Trace and logs
 
-`app/trace.py` records every meaningful event with a sequence number: `model_request`, `model_response`, `validation_failure`, `tool_call`, `tool_limit`, `review_round`, `planner_responses`, `validation_passed`, `proposal_created`/`accepted`/`dismissed`, `rule_decision`, `change_rejected`, `change_held`, `unbacked_change_claim`, `trigger`, `radar_sweep`, `mastery_started`/`graded`, `journal_written`, `patterns_updated`, `run_failed`, `model_error` and more.
+`app/trace.py` records every meaningful event with a sequence number: `model_request`, `model_response`, `validation_failure`, `tool_call`, `tool_limit`, `review_round`, `planner_responses`, `validation_passed`, `proposal_created`/`accepted`/`dismissed`, `rule_decision`, `change_rejected`, `change_held`, `chat_turn_corrected`, `change_request_handed_over`, `trigger`, `radar_sweep`, `mastery_started`/`graded`, `journal_written`, `patterns_updated`, `run_failed`, `model_error` and more.
 
 - In memory: the last 3,000 events, served by `GET /api/trace?since=<seq>`.
 - Locally: every event appended in full to `LOCAL_DATA_DIR/logs/trace.jsonl`, plus one readable console line per event (and a detail line on failures).
@@ -538,7 +547,7 @@ A plain JavaScript single page with no build step. Views: Home (project cards), 
 - **Prompt injection:** retrieved text is evidence, never instructions (`planner-core`, `reviewer-plan`). The fixture includes a synthetic paper whose abstract hides an instruction, and the tests check it is treated as data.
 - **Topic scope:** every new project and derived plan passes the scope gate (`skills/scope.md`). Out-of-scope requests are declined without an alternative plan, and no project is kept.
 - **Learner ownership:** the planner cannot remove or swap learner items; learner edits are never blocked by quality checks; the learner has the final say via proposals and rules.
-- **No silent claims:** chat replies that announce a change without carrying one get one correction, then an honest notice; rejected chat changes are reported.
+- **No silent requests:** an explicit change request in any conversation (chat, check-in, mastery check) becomes a proposal, or the learner gets an honest notice after one correction; rejected changes are reported.
 - **Spending:** a per-visit request budget; hosted settings cannot be overridden locally; no client-side retries.
 - **Secrets:** `.env` is never packaged; `.env.example` values must be empty (checked by `scripts/package.py` and tests); API keys are stripped from recordings; the broker token is redacted from errors.
 
@@ -566,7 +575,6 @@ A plain JavaScript single page with no build step. Views: Home (project cards), 
 These are true of the code today and worth knowing before you rely on it.
 
 - **The reviewer's verdict on a change does not block it.** `review_change` records the reviewer's verdict and issues in the trace and marks the change reviewed, but a `revise` verdict does not stop or alter the proposal. Plan builds do act on review; changes do not.
-- **Check-in changes can still fail silently.** In `_chat_checkin`, a `rejected` outcome from `route_change` is not reported to the learner (chat now reports it; check-ins do not yet).
 - **Chat cannot research.** A module added from chat can only cite items already in the plan, because chat has no search tools and the source cache is pruned to cited items.
 - **No background scheduler.** Triggers run only when the learner acts or presses Next day.
 - **The budget is per process.** It matches "per visit" because one process serves one visitor; a long-lived local server keeps counting until restart.

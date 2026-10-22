@@ -146,7 +146,10 @@ class NewModule(Model):
 class AddModule(Model):
     op: Literal["add_module"] = "add_module"
     module: NewModule
-    after_module_id: str | None = None
+    after_module_id: str | None = Field(default=None, description="Place it after this module; its sessions go in free days")
+    before_module_id: str | None = Field(default=None, description=(
+        "Place it before this module: its sessions take the earliest days from tomorrow and the later modules' "
+        "upcoming sessions move back in order. Add extend_plan first when the timeframe has no room left."))
 
 
 class RemoveModule(Model):
@@ -452,6 +455,9 @@ class CheckInResult(Model):
     change_set: list[Operation] = []
     reason: str = ""
     reply: str
+    plan_change_request: str = Field(default="", description=(
+        "Only when the learner explicitly asks to change their plan in a way this turn does not already cover: "
+        "their request, in their own words. The application hands it to the plan chat, which proposes it."))
 
 
 class MasteryScript(MasteryCheckSpec):
@@ -461,6 +467,9 @@ class MasteryScript(MasteryCheckSpec):
 class MasteryTurn(Model):
     reply: str
     done: bool = False
+    plan_change_request: str = Field(default="", description=(
+        "Only when the learner explicitly asks to change their plan in a way this turn does not already cover: "
+        "their request, in their own words. The application hands it to the plan chat, which proposes it."))
 
 
 class MasteryGrade(Model):
@@ -481,13 +490,23 @@ class RadarTriage(Model):
 
 class ChatTurn(Model):
     reply: str = Field(description="Your message to the learner. Never say a change is already made; the application posts the result.")
+    learner_asked_for_change: bool = Field(default=False, description=(
+        "True when the learner's latest message explicitly asks you to change the plan (add, remove, move, extend, "
+        "replace or restructure something). Then the change goes in change_set, or rebuild, in this same turn."))
+    waiting_for_answer: bool = Field(default=False, description=(
+        "True only when you cannot write the requested change without one answer from the learner; ask exactly that "
+        "question in reply. Otherwise propose your best reading: the learner can still edit or dismiss it."))
     change_set: list[Operation] = Field(default=[], description=(
-        "A few precise edits to the accepted plan, proposed for approval. Required in the same turn whenever your "
-        "reply says you are proposing or making a change; the application only acts on what is here."))
+        "Edits to the accepted plan, proposed for approval. Any change to an accepted plan, even a new structure, is "
+        "written here as operations. Required in the same turn whenever the learner asks for a change or your reply "
+        "says you are proposing one; the application only acts on what is here."))
     reason: str = ""
+    replaces_proposal_id: str = Field(default="", description=(
+        "To change a pending proposal: its id. Put the full corrected change in change_set; the application "
+        "dismisses the old proposal once the new one is in."))
     rebuild: str = Field(default="", description=(
-        "Only when the learner wants a different plan rather than a few edits: what they want, in their words. "
-        "The application rebuilds the whole plan and proposes it. Leave empty otherwise."))
+        "Only for a plan the learner has NOT accepted yet: what they want, in their words. The application rebuilds "
+        "the whole plan and proposes it. Leave empty otherwise."))
 
 
 class JournalWrite(Model):

@@ -2,6 +2,19 @@
 
 Choices we made on purpose, with the reason and what would change them. Newest first.
 
+## An explicit change request always becomes a proposal
+
+**Date:** 2026-10-22
+
+**Decision:** when the learner explicitly asks to change their plan, in any conversation, the planner must propose it in that same turn. Chat turns carry a typed `learner_asked_for_change` flag; check-ins and mastery checks hand the request to the plan chat (`plan_change_request`). If a turn carries no change, the planner gets one correction, and if it still carries none the learner sees "Nothing in your plan has changed yet". Big changes to an accepted plan are written as operations, not refused, and `add_module` can now place a module before another.
+
+**Why:**
+- Learners were told "I'm proposing this now" and then nothing appeared, because the model agreed in words but filled no change. The application only acts on typed fields.
+- A check-in agent only sees one session, and a mastery check could not change the plan at all, so requests there were lost.
+- Proposals are safe to make: the learner still accepts, edits or dismisses each one, and their approval rules still apply. Acting on a best reading costs one dismissal at worst; ignoring a request costs trust.
+
+**What would change it:** if learners get proposals they did not want (dismissed with "not needed"), tighten when `learner_asked_for_change` is set, or ask before proposing more often via `waiting_for_answer`.
+
 ## At most 20 videos per YouTube search
 
 **Date:** 2026-10-22

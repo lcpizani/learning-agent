@@ -7,7 +7,7 @@ from pydantic import TypeAdapter
 
 from app.domain import lifecycle, notifications, rules, versions
 from app.domain.budget import Budget, BudgetExhausted
-from app.domain.changes import ApplyContext, ChangeError, apply, is_structural, learner_items
+from app.domain.changes import ApplyContext, ChangeError, apply, describe, is_structural, learner_items
 from app.domain.clock import Clock, due_triggers, evaluate_due
 from app.domain.scope import DECLINE, decline_message
 from app.domain.validate import schedule_draft, validate_change, validate_draft
@@ -54,6 +54,10 @@ def session(c, session_id):
 
 def module(c, module_id):
     return next(m for m in c.modules if m.id == module_id)
+
+
+def describe_ops(ops, content):
+    return describe(ops, {}, content)
 
 
 # Schemas
@@ -178,6 +182,38 @@ def test_add_and_remove_module():
     after = apply(after, [RemoveModule(module_id="m2")], ctx(plan=plan))
     assert [m.id for m in after.modules] == ["m1", "m3", "m4"]
     assert module(after, "m3").prerequisites == []
+
+
+
+def test_add_module_before_another_moves_the_later_sessions_back():
+    plan = accepted_plan()  # 12 sessions on Mon/Wed/Fri from Oct 26; today is Oct 24
+    before = plan.versions[-1].content
+    zero = NewModule(id="m0", title="Market basics", goal="From scratch", session_count=2)
+    after = apply(before, [AddModule(module=zero, before_module_id="m1")], ctx(plan=plan))
+    assert [m.id for m in after.modules] == ["m0", "m1", "m2", "m3"] and [m.order for m in after.modules] == [1, 2, 3, 4]
+    assert [s.date for s in module(after, "m0").sessions] == [date(2026, 10, 26), date(2026, 10, 28)]
+    first = module(after, "m1").sessions[0]
+    assert (first.date, first.moved_from, first.status) == (date(2026, 10, 30), [date(2026, 10, 26)], "moved")
+    m0_last = max(s.date for s in module(after, "m0").sessions)
+    assert all(s.date > m0_last for m in after.modules[1:] for s in m.sessions)
+    old_order = [s.id for m in before.modules for s in sorted(m.sessions, key=lambda s: s.date)]
+    assert [s.id for s in sorted((s for m in after.modules[1:] for s in m.sessions), key=lambda s: s.date)] == old_order
+    assert validate_change(after, plan.profile, cache()) == []
+    assert "Add the module Market basics before Foundations" == describe_ops([AddModule(module=zero, before_module_id="m1")], before)
+
+
+def test_add_module_before_another_needs_room_or_an_extension():
+    plan = accepted_plan()  # 18 slots in 6 weeks, 12 used
+    big = NewModule(id="m0", title="Market basics", goal="From scratch", session_count=7)
+    with pytest.raises(ChangeError, match="extend the plan first"):
+        apply(plan.versions[-1].content, [AddModule(module=big, before_module_id="m1")], ctx(plan=plan))
+    after = apply(plan.versions[-1].content, [ExtendPlan(weeks=1), AddModule(module=big, before_module_id="m1")], ctx(plan=plan))
+    assert after.timeframe_weeks == 7 and len(module(after, "m0").sessions) == 7
+    with pytest.raises(ChangeError, match="not both"):
+        apply(plan.versions[-1].content, [AddModule(module=big, before_module_id="m1", after_module_id="m2")], ctx(plan=plan))
+    needs_m2 = NewModule(id="m0", title="X", goal="Y", prerequisites=["m2"])
+    with pytest.raises(ChangeError, match="before its prerequisite"):
+        apply(plan.versions[-1].content, [AddModule(module=needs_m2, before_module_id="m2")], ctx(plan=plan))
 
 
 def test_restore_version_operation():

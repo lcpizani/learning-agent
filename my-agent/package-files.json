@@ -16,6 +16,7 @@
     "static"
   ],
   "localOnly": [
+    "docs",
     "fixtures",
     "tests"
   ]

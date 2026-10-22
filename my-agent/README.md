@@ -5,7 +5,7 @@ check-ins, mastery checks and updates until you feel confident. A planner
 agent proposes, an internal reviewer checks, and the learner decides.
 
 Python 3.12, LangGraph and FastAPI, with a static dashboard. The design and
-build spec live in the "My Agent: Design Doc" Claude Doc.
+build spec live in the "My Agent: Design Doc" Claude Doc; [docs/what-this-agent-is.md](docs/what-this-agent-is.md) explains the agent in one page.
 
 ### What it does
 

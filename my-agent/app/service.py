@@ -1300,6 +1300,8 @@ class LearningService:
             plan = self.plan_of(project)
             if not plan.versions:
                 raise ServiceError("Accept a plan first; then its sessions can go in your calendar.", 409)
+            if project.state != "active":
+                raise ServiceError("Only an active plan has sessions ahead to put in your calendar.", 409)
             learner = self.load_learner()
             hour, minute = map(int, learner.settings.study_time.split(":"))
             text = plan_calendar(plan_id=plan.id, title=project.title, content=versions.current_content(plan),

@@ -62,6 +62,8 @@ def test_calendar_download(env):
     assert body.count("BEGIN:VEVENT") == 17 and "T071500Z" in body  # every session, at 07:15 UTC
     assert "Open your plan: http://testserver/" in body
     assert client.get("/api/projects/missing/calendar.ics").status_code == 404
+    client.post(f"/api/projects/{project_id}/archive")  # nothing ahead: no calendar file
+    assert client.get(f"/api/projects/{project_id}/calendar.ics").status_code == 409
 
 
 def test_settings_change_one_at_a_time(env):

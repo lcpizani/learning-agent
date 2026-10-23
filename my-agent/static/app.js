@@ -658,7 +658,7 @@ function checkinWaiting(p) {
 function upcomingCard(p, pl, settings) {
   const today = app.state.today;
   const next = sessionsByDate(pl.content).filter((s) => ["scheduled", "moved"].includes(s.status) && s.date >= today).slice(0, 5);
-  const tracking = p.tracking_on && p.state === "active";
+  const tracking = p.tracking_on;
   return h("div", { class: "card stack" },
     h("h2", {}, "Coming up"),
     tracking ? h("p", { class: "muted small" }, `The day after each session, from ${hourText(settings.checkin_hour)}, I ask how it went.`) : null,
@@ -715,6 +715,16 @@ function renderCheckins(el) {
         p.proposals.length ? "Review your plan" : "Answer the interview"))));
     return;
   }
+  if (p.state !== "active") {
+    // Only an active plan has sessions ahead: no "coming up" list and no calendar file for the others.
+    const why = {
+      archived: "This plan is archived, so there are no check-ins. Restart it from All plans to pick it up again.",
+      paused: "This plan is paused after two quiet weeks. Tell me you're back (in Chat, or I'm back on All plans) and I'll propose a catch-up plan; check-ins start again from there.",
+      radar_only: "You feel confident with this topic, so check-ins have stopped. New material still arrives in Activity.",
+    }[p.state];
+    el.replaceChildren(h("div", { class: "card" }, h("p", {}, why)), pastCard(pl));
+    return;
+  }
   const session = p.session;
   const cards = [];
   if (session && session.flow === "checkin") cards.push(checkinWaiting(p));
@@ -722,7 +732,7 @@ function renderCheckins(el) {
     cards.push(h("div", { class: "card row spread" }, h("p", {}, "A mastery check is open."),
       h("button", { class: "button small", onclick: () => select("chat") }, "Go to Chat")));
   }
-  if (p.state === "active" && !p.tracking_on) {
+  if (!p.tracking_on) {
     cards.push(h("div", { class: "card row spread" }, h("p", {}, "Check-ins are off for this plan."),
       h("button", { class: "button small ghost", onclick: async () => {
         if (await saveSettings({ projects: { [p.id]: { tracking_on: true } } }, "Check-ins on.")) render();

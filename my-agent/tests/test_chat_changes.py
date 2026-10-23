@@ -177,15 +177,20 @@ def test_a_change_asked_during_a_checkin_is_handed_to_the_plan_chat(env):
     assert messages(project)[-1] == ("planner", CARRIED["structured"]["reply"])
 
 
-def test_a_rejected_checkin_change_is_reported(env):
+def test_a_checkin_change_that_cannot_apply_is_never_offered(env):
     client, service, _ = env
     project_id = first_checkin(client)
-    script(service, project_id, "checkin.result", [{"structured": {
-        "outcome": "not_done", "needs_change": True, "reply": "No problem.", "reason": "Missed",
-        "change_set": [{"op": "move_session", "session_id": "missing-s1", "new_date": "2026-10-30"}]}}])
+    bad = {"structured": {
+        "outcome": "not_done", "needs_change": True, "reply": "No problem, I'll move it.", "reason": "Missed",
+        "change_set": [{"op": "move_session", "session_id": "missing-s1", "new_date": "2026-10-30"}]}}
+    script(service, project_id, "checkin.result", [bad, bad])
     project = say(client, project_id, "No, I missed it")
-    assert events(service, "change_rejected") and project["proposals"] == []
-    assert ("system", CHANGE_NOT_PROPOSED) in messages(project)
+    # The planner got one correction; still wrong, so the learner hears no promise and nothing changes.
+    failures = [e for e in events(service, "validation_failure") if e["purpose"] == "checkin.result"]
+    assert len(failures) == 2 and "missing-s1" in failures[0]["errors"][0]
+    assert project["proposals"] == [] and project["retry"] == "chat"
+    assert "No problem, I'll move it." not in [text for _, text in messages(project)]
+    assert ("system", CHANGE_NOT_PROPOSED) not in messages(project)
 
 
 def test_a_change_asked_during_a_mastery_check_keeps_the_check_going(env):

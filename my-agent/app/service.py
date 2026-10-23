@@ -43,6 +43,7 @@ from app.schemas import (
     ApprovalRules,
     ChatMessage,
     CheckIn,
+    CheckInResult,
     ChatSession,
     AddResource,
     ChatTurn,
@@ -664,10 +665,22 @@ class LearningService:
         context, script_vars = self._checkin_context(project, plan, session.id)
         replies = [m.text for m in project.session.messages if m.kind == "checkin" and m.role == "learner"
                    and m.at >= checkin.asked_at] or [message]
+        held = self._previous_missed(plan, session.id) and not ctx.get("asked_why")  # a change now is set aside
+
+        def applicable(result: CheckInResult) -> list[str]:
+            """A change the learner is offered must apply; otherwise the planner fixes it before they see the reply."""
+            if held or not (result.needs_change and result.change_set):
+                return []
+            problems = self.change_problems(project, plan, result.change_set)
+            if not problems:
+                return []
+            return ["That change can't be made: " + "; ".join(problems) + " Choose one of the free days in the "
+                    "context, or propose no change, and make your reply say exactly what you propose."]
+
         with variables(**script_vars, learner_message=message):
             result = checkin_graph.answer(self.runtime(), self.toolbox(project, plan), project_id=project.id,
                                           context=context, question=checkin.question, replies=replies,
-                                          moved_before=bool(session.moved_from))
+                                          moved_before=bool(session.moved_from), validate=applicable)
         two_in_a_row = result.outcome == "not_done" and self._previous_missed(plan, session.id)
         if two_in_a_row and not ctx.get("asked_why"):
             # Two misses in a row: ask why before proposing; a change set in this turn is set aside.
@@ -1164,6 +1177,14 @@ class LearningService:
 
     def titles(self, project: Project) -> dict[str, str]:
         return {item_id: item.title for item_id, item in project.source_cache.items()}
+
+    def change_problems(self, project: Project, plan: Plan, ops: list[Operation]) -> list[str]:
+        """Why a change would be rejected, without applying it. Empty when it would apply."""
+        try:
+            after = apply(versions.current_content(plan), ops, versions.context(plan, "planner", self.today()))
+        except ChangeError as error:
+            return [str(error)]
+        return validate_change(after, plan.profile, project.source_cache)
 
     def route_change(self, project: Project, plan: Plan, ops: list[Operation], *, trigger: Trigger, reason: str,
                      reviewed: bool = False) -> dict[str, Any]:

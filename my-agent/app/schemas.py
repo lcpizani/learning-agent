@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class Model(BaseModel):
@@ -92,6 +92,14 @@ class LearnerItem(Model):
     authors: list[str] = []
     url: str = ""
     kind: ItemKind = "book"
+
+    @field_validator("url")
+    @classmethod
+    def web_link(cls, value: str) -> str:
+        value = value.strip()
+        if value and not value.lower().startswith(("http://", "https://")):
+            raise ValueError("a link must start with http:// or https://")
+        return value
 
 
 class MoveSession(Model):
@@ -468,9 +476,12 @@ class ReviewResult(Model):
     issues: list[Issue] = Field(default=[], description="Every problem to fix; required when the verdict is revise")
 
 
+SourceTool = Literal["search_papers", "search_books", "search_wikipedia", "search_videos",
+                     "read_paper", "read_book", "read_wikipedia", "read_video"]
+
+
 class SourceRequest(Model):
-    tool: Literal["search_papers", "search_books", "search_wikipedia", "search_videos",
-                  "read_paper", "read_book", "read_wikipedia", "read_video"]
+    tool: SourceTool
     args: dict[str, Any] = Field(description="The tool's arguments, such as {\"query\": \"...\"} or {\"item_id\": \"...\"}")
 
 

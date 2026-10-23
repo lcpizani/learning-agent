@@ -107,6 +107,8 @@ function uuid() {
   return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)).replace(/-/g, "").slice(0, 12);
 }
 
+// Only web links become links: a stored "javascript:" URL must never run when clicked.
+function safeHref(url) { return /^https?:\/\//i.test(url || "") ? url : null; }
 function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
 function shortTitle(title) { return (title || "").split(":")[0]; }
 function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
@@ -677,7 +679,7 @@ function moduleCard(p, pl, m) {
       minutes ? `${minutes} min video` : ""].filter(Boolean).join(" · ");
     resources.append(h("li", {},
       h("div", { class: "resource-main" },
-        item.url ? h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, item.title) : h("span", {}, item.title),
+        safeHref(item.url) ? h("a", { href: safeHref(item.url), target: "_blank", rel: "noopener noreferrer" }, item.title) : h("span", {}, item.title),
         meta ? h("span", { class: "small muted" }, " · " + meta) : null,
         ref.note ? h("p", { class: "small muted note" }, ref.note) : null),
       h("div", { class: "resource-side" },
@@ -831,7 +833,7 @@ function draftView(content) {
       h("p", { class: "small" }, m.known ? "Already known" : `${plural(m.sessions.length, "session")}, from ${fmtDate(m.sessions[0] && m.sessions[0].date)}`),
       h("ul", { class: "ops" }, m.resources.map((r) => {
         const item = itemOf(r.item_id);
-        return h("li", {}, item.url ? h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, item.title) : item.title,
+        return h("li", {}, safeHref(item.url) ? h("a", { href: safeHref(item.url), target: "_blank", rel: "noopener noreferrer" }, item.title) : item.title,
           r.origin === "learner" ? [" ", h("span", { class: "tag learner" }, "your addition")] : null,
           r.role === "optional" ? " (optional)" : "");
       })))));

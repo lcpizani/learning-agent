@@ -70,6 +70,16 @@ def test_healthz_and_page(env):
     assert "Learning Agent" in client.get("/").text
 
 
+def test_browsers_never_run_a_stale_script(env):
+    client, _, _ = env
+    # The page and its script must always match: a new page with an old cached script breaks navigation.
+    assert client.get("/").headers["cache-control"] == "no-store"
+    script = client.get("/static/app.js")
+    assert script.headers["cache-control"] == "no-cache" and script.headers["etag"]
+    unchanged = client.get("/static/app.js", headers={"If-None-Match": script.headers["etag"]})
+    assert unchanged.status_code == 304  # still cheap: unchanged files are not sent again
+
+
 def test_state_empty_and_scripted(env):
     client, _, _ = env
     state = client.get("/api/state").json()
@@ -195,6 +205,10 @@ def test_learner_adds_their_own_book_without_review(env):
     assert project["items"]["learner:mybook"]["title"] == "Grokking Deep RL (my copy)"
     later = [e["kind"] for e in service.trace.since(seq)]
     assert "model_request" not in later  # no review, no model call
+    # Only web links are kept: a script link would run when the learner clicks it.
+    bad = {**op, "item_id": "learner:bad", "item": {**op["item"], "url": "javascript:alert(1)"}}
+    response = client.post(f"/api/projects/{project_id}/plan/edit", json={"ops": [bad]})
+    assert response.status_code == 400 and "http://" in response.json()["error"]
 
 
 def test_plan_edit_errors(env):

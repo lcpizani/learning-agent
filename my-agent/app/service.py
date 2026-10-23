@@ -13,7 +13,7 @@ import sqlite3
 import sys
 import threading
 from contextlib import contextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -43,6 +43,7 @@ from app.schemas import (
     ApprovalRules,
     ChatMessage,
     CheckIn,
+    CheckInResult,
     ChatSession,
     AddResource,
     ChatTurn,
@@ -664,10 +665,22 @@ class LearningService:
         context, script_vars = self._checkin_context(project, plan, session.id)
         replies = [m.text for m in project.session.messages if m.kind == "checkin" and m.role == "learner"
                    and m.at >= checkin.asked_at] or [message]
+        held = self._previous_missed(plan, session.id) and not ctx.get("asked_why")  # a change now is set aside
+
+        def applicable(result: CheckInResult) -> list[str]:
+            """A change the learner is offered must apply; otherwise the planner fixes it before they see the reply."""
+            if held or not (result.needs_change and result.change_set):
+                return []
+            problems = self.change_problems(project, plan, result.change_set)
+            if not problems:
+                return []
+            return ["That change can't be made: " + "; ".join(problems) + " Choose one of the free days in the "
+                    "context, or propose no change, and make your reply say exactly what you propose."]
+
         with variables(**script_vars, learner_message=message):
             result = checkin_graph.answer(self.runtime(), self.toolbox(project, plan), project_id=project.id,
                                           context=context, question=checkin.question, replies=replies,
-                                          moved_before=bool(session.moved_from))
+                                          moved_before=bool(session.moved_from), validate=applicable)
         two_in_a_row = result.outcome == "not_done" and self._previous_missed(plan, session.id)
         if two_in_a_row and not ctx.get("asked_why"):
             # Two misses in a row: ask why before proposing; a change set in this turn is set aside.
@@ -1165,6 +1178,14 @@ class LearningService:
     def titles(self, project: Project) -> dict[str, str]:
         return {item_id: item.title for item_id, item in project.source_cache.items()}
 
+    def change_problems(self, project: Project, plan: Plan, ops: list[Operation]) -> list[str]:
+        """Why a change would be rejected, without applying it. Empty when it would apply."""
+        try:
+            after = apply(versions.current_content(plan), ops, versions.context(plan, "planner", self.today()))
+        except ChangeError as error:
+            return [str(error)]
+        return validate_change(after, plan.profile, project.source_cache)
+
     def route_change(self, project: Project, plan: Plan, ops: list[Operation], *, trigger: Trigger, reason: str,
                      reviewed: bool = False) -> dict[str, Any]:
         now = self.now()
@@ -1291,6 +1312,25 @@ class LearningService:
             self.save_project(project)
             return {"version": version.number}
 
+    def calendar(self, project_id: str, *, app_url: str = "") -> tuple[str, str]:
+        """The plan's upcoming sessions as an iCalendar file. Returns the file name and the text."""
+        from app.domain.calendar import plan_calendar
+
+        with self.locked():
+            project = self.load_project(project_id)
+            plan = self.plan_of(project)
+            if not plan.versions:
+                raise ServiceError("Accept a plan first; then its sessions can go in your calendar.", 409)
+            if project.state != "active":
+                raise ServiceError("Only an active plan has sessions ahead to put in your calendar.", 409)
+            learner = self.load_learner()
+            hour, minute = map(int, learner.settings.study_time.split(":"))
+            text = plan_calendar(plan_id=plan.id, title=project.title, content=versions.current_content(plan),
+                                 today=self.today(), timezone=learner.settings.timezone,
+                                 study_time=time(hour, minute), now=self.now(), app_url=app_url)
+        slug = re.sub(r"[^a-z0-9]+", "-", project.title.lower()).strip("-")[:40] or "plan"
+        return f"{slug}-sessions.ics", text
+
     def history(self, project_id: str) -> dict[str, Any]:
         project = self.load_project(project_id)
         return versions.history(self.plan_of(project))
@@ -1326,8 +1366,8 @@ class LearningService:
             learner = self.load_learner()
             if "approval_rules" in body:
                 learner.approval_rules = ApprovalRules.model_validate(body["approval_rules"])
-            if "settings" in body:
-                learner.settings = LearnerSettings.model_validate(body["settings"])
+            if "settings" in body:  # a partial update keeps the other settings
+                learner.settings = LearnerSettings.model_validate({**learner.settings.model_dump(), **body["settings"]})
             if "patterns" in body:
                 learner.patterns = self.edited_patterns(learner, body["patterns"])
             self.save_learner(learner)
@@ -1380,6 +1420,7 @@ class LearningService:
                 "offset_days": learner.clock_offset_days,
                 "budget": {"used": self.budget.used, "limit": self.budget.limit},
                 "learner": {
+                    "settings": learner.settings.model_dump(mode="json"),
                     "approval_rules": learner.approval_rules.model_dump(mode="json"),
                     "preset_label": rules.PRESET_LABELS.get(learner.approval_rules.preset or "", "Custom rules"),
                 },

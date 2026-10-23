@@ -42,4 +42,6 @@ Choices we made on purpose, with the reason and what would change them. Newest f
 
 **What would change it:** if plans miss good lectures that a bigger page would have found, raise the limit. The API allows up to 50.
 
+**Update (2026-10-23):** the plan build now carries every search result in a source list that later calls repeat, so it asks for 5 videos per search when the planner names no limit (`DEFAULT_LIMITS` in `app/graphs/plan_build.py`). The tool's own default stays 20, and the planner can still ask for more.
+
 **How to change it:** set `MAX_RESULTS` in `app/tools/youtube.py`. The tool's argument limit, its default and the description the model sees all read from it. Also raise `OBSERVATION_LIMITS["search_videos"]` in `app/tools/registry.py` so the larger page fits; `test_a_full_page_of_videos_fits_in_one_observation` in `tests/test_tools.py` checks this.

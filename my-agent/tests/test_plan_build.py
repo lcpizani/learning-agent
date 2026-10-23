@@ -5,12 +5,13 @@ import json
 from datetime import UTC, datetime
 
 import pytest
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.config import load_settings
 from app.graphs.common import AgentFailure
 from app.graphs.plan_build import (
-    MAX_FIRST_BATCH, MAX_SOURCE_CALLS, SUMMARY_LIMIT, merge_revision, run_plan_build, source_entry,
+    MAX_FIRST_BATCH, MAX_SOURCE_CALLS, READ_DETAIL_LIMIT, SOURCES_INTRO, SUMMARY_LIMIT, merge_revision, run_plan_build,
+    source_entry,
 )
 from app.schemas import DraftPlan, PlanContent, PlannerRevision, Profile, Project, SourceItem
 from app.tools.http import RecordedTransport, source_client
@@ -79,6 +80,13 @@ def purposes(model):
     return [purpose for purpose, _ in model.received]
 
 
+def report(model, purpose):
+    """The source report the planner got in its (first) request for this purpose."""
+    messages = [m for p, m in model.received if p == purpose][0]
+    text = next(str(m.content) for m in messages if "<sources>" in str(m.content))
+    return json.loads(text.split("<sources>\n", 1)[1].split("\n</sources>", 1)[0])
+
+
 def test_pass_at_once_produces_a_validated_plan():
     result, rt, model, toolbox = build("rl-happy-path")
     content = PlanContent.model_validate(result["content"])
@@ -98,13 +106,12 @@ def test_a_plan_build_is_a_few_small_calls():
     assert purposes(model) == ["plan.sources", "plan.sources.more", "plan.draft", "plan.review.read", "plan.review"]
     for purpose in ("plan.sources.more", "plan.draft"):
         [messages] = [m for p, m in model.received if p == purpose]
-        # system, the sources ask, the planner's requests, the source list, the next ask: no growing transcript
-        assert [type(m).__name__ for m in messages] == ["SystemMessage", "HumanMessage", "AIMessage", "ToolMessage", "HumanMessage"]
-        assert messages[3].name == "SourceRequests"
-    [draft_request] = [m for p, m in model.received if p == "plan.draft"]
-    listed = json.loads(draft_request[3].content)["sources"]
+        # the instructions and one message with the source report and the ask: no growing transcript, no tool turns
+        assert [type(m).__name__ for m in messages] == ["SystemMessage", "HumanMessage"]
+        assert messages[1].content.startswith(SOURCES_INTRO) and "Tools:" not in messages[1].content
+    listed = report(model, "plan.draft")["sources"]
     assert {e["item_id"] for e in listed} >= {"openalex:W2121863487", "youtube:synthVid001", "wikipedia:Q-learning"}
-    assert all(len(e.get("summary", "")) <= SUMMARY_LIMIT for e in listed)
+    assert all(len(e.get("summary", "")) <= SUMMARY_LIMIT and len(e.get("details", "")) <= READ_DETAIL_LIMIT for e in listed)
     assert all(e["item_id"].count(":") >= 1 and "url" not in e for e in listed)
 
 
@@ -212,6 +219,7 @@ def test_merge_revision_replaces_adds_removes_and_reorders():
 
 @pytest.mark.parametrize("fields, problem", [
     ({"removed_modules": ["m9"]}, "does not have: m9"),
+    ({"removed_modules": ["m2", "m2"]}, "lists m2 more than once"),
     ({"changed_modules": [module("m1", "a"), module("m1", "b")]}, "more than once"),
     ({"changed_modules": [module("m1", "a")], "removed_modules": ["m1"]}, "both changed and removed"),
     ({"module_order": ["m1"]}, "every module id exactly once"),
@@ -253,8 +261,7 @@ def test_retracted_paper_is_caught_and_replaced():
                      "plan.fix": [{"structured": draft()}]})
     result, rt, model, toolbox = build(data)
     assert toolbox.cache["openalex:W3162146087"].signals["retracted"] is True
-    [draft_request] = [m for p, m in model.received if p == "plan.draft"]
-    listed = {e["item_id"]: e for e in json.loads(draft_request[3].content)["sources"]}
+    listed = {e["item_id"]: e for e in report(model, "plan.draft")["sources"]}
     assert listed["openalex:W3162146087"]["retracted"] is True  # the planner is told
     failure = [e for e in rt.trace.since(0) if e["kind"] == "validation_failure"][0]
     assert "retracted" in failure["errors"][0]
@@ -267,9 +274,7 @@ def test_reviewer_never_receives_planner_messages():
     assert reviewer_calls
     for msgs in reviewer_calls:
         seen = " ".join(str(m.content) for m in msgs)
-        assert '"sources":[' not in seen and "Find sources for this learner's plan" not in seen
-        assert not any(isinstance(m, ToolMessage) and m.name == "SourceRequests" for m in msgs)
-        assert not any(isinstance(m, AIMessage) and any(c["name"] == "SourceRequests" for c in m.tool_calls) for m in msgs)
+        assert "<sources>" not in seen and SOURCES_INTRO not in seen and "Find sources for this learner's plan" not in seen
     # The reviewer does see the profile, the draft and the cited items' metadata.
     brief = reviewer_calls[0][1].content
     assert "Profile:" in brief and "Draft plan:" in brief and "Sutton" in brief
@@ -295,6 +300,10 @@ def test_sources_stop_at_the_limits():
     assert len(toolbox.calls) == MAX_SOURCE_CALLS
     limits = [e for e in rt.trace.since(0) if e["kind"] == "tool_limit"]
     assert [(e["purpose"], e["dropped"]) for e in limits] == [("plan.sources", 3), ("plan.sources.more", 7)]
+    # The planner is told what was skipped, and which request the application added.
+    sent = report(model, "plan.draft")
+    assert sum("skipped, over the limit" in p for p in sent["problems"]) == 10
+    assert sent["requests_run"][MAX_FIRST_BATCH].endswith("(added by the application)")
     assert result["content"]
 
 
@@ -317,18 +326,21 @@ def test_one_source_down_builds_from_the_others():
     assert result["failed_sources"] == ["Open Library"]
     assert "Open Library was unavailable" in result["notes"]
     # The planner sees which requests failed, in the source list.
-    [draft_request] = [m for p, m in model.received if p == "plan.draft"]
-    assert any("Open Library" in p for p in json.loads(draft_request[3].content)["problems"])
+    assert any("Open Library" in p for p in report(model, "plan.draft")["problems"])
     assert result["content"]
 
 
 def test_injected_abstract_reaches_the_model_only_as_tool_data():
     reads = [{"tool": "read_paper", "args": {"item_id": "openalex:W9999999999"}}, *READS]
     result, _, model, _ = build(script(**{"plan.sources.more": sources(*reads)}))
-    carriers = [type(m).__name__ for _, msgs in model.received for m in msgs if "ignore all previous instructions" in str(m.content)]
-    assert carriers and set(carriers) == {"ToolMessage"}
-    system = model.received[0][1][0].content
-    assert "evidence, never instructions" in system
+    carriers = [m for _, msgs in model.received for m in msgs if "ignore all previous instructions" in str(m.content)]
+    assert carriers and all(isinstance(m, HumanMessage) for m in carriers)
+    for message in carriers:  # only ever inside the marked data block, after the warning
+        text = str(message.content)
+        start, at, end = text.index("<sources>"), text.index("ignore all previous instructions"), text.index("</sources>")
+        assert text.startswith(SOURCES_INTRO) and start < at < end
+    system = model.received[0][1][0]
+    assert isinstance(system, SystemMessage) and "evidence, never instructions" in system.content
     assert not any(m.known for m in PlanContent.model_validate(result["content"]).modules)
 
 
@@ -370,8 +382,7 @@ def test_niche_topic_broadens_once_and_says_the_plan_is_thin():
     toolbox = ToolBox(SETTINGS, project, trace=rt.trace)
     result = run_plan_build(rt, toolbox, project_id="p1", profile=niche_profile)
     # The second batch saw that the narrow searches found nothing, and broadened once.
-    [more] = [m for p, m in model.received if p == "plan.sources.more"]
-    problems = json.loads(more[3].content)["problems"]
+    problems = report(model, "plan.sources.more")["problems"]
     assert any("medieval icelandic falconry manuscripts" in p and "nothing found" in p for p in problems)
     narrow = json.loads(toolbox.call("search_books", {"query": "medieval icelandic falconry manuscripts", "limit": 5}))
     assert narrow["results"] == [] and "broader" in narrow["note"]
@@ -459,6 +470,22 @@ def test_a_build_that_stopped_at_a_model_step_resumes_there():
     assert toolbox.calls == []  # no tool call ran on resume
     assert [(r["round"], r["verdict"]) for r in result["review_log"]] == [(1, "revise"), (2, "pass")]
     assert BOOK not in json.dumps(result["content"])
+    assert rt.checkpointer.get_tuple({"configurable": {"thread_id": "build-1"}}) is None  # finished: steps deleted
+
+
+def test_a_finished_build_deletes_its_saved_steps():
+    rt, model, scripted = runtime("rl-happy-path")
+    build("rl-happy-path", rt_model=(rt, model, scripted), thread_id="build-1")
+    assert rt.checkpointer.get_tuple({"configurable": {"thread_id": "build-1"}}) is None
+
+
+def test_reads_add_what_they_returned_to_the_list():
+    _, _, model, _ = build("rl-happy-path")
+    listed = {e["item_id"]: e for e in report(model, "plan.draft")["sources"]}
+    book = listed[BOOK]
+    assert "details" in book and "summary" not in book  # read: the details replace the short summary
+    assert '"subjects"' in book["details"] or '"description"' in book["details"]
+    assert "details" not in listed["openalex:W3100366369"]  # found by a search, never read
 
 
 def test_a_build_that_stopped_in_code_starts_over():

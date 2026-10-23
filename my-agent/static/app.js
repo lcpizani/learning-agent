@@ -3,7 +3,7 @@
 // Learning Agent dashboard: a home page of plans, and a dashboard per plan.
 // All text is inserted as text nodes, never as HTML.
 
-const VIEWS = ["home", "plan", "chat", "proposals", "activity", "settings", "trace"];
+const VIEWS = ["home", "plan", "chat", "checkins", "proposals", "activity", "settings", "trace"];
 const ACTIVITY_TABS = { updates: "Updates", history: "History", covered: "What we've covered" };
 const LEGACY_VIEWS = { projects: "home", away: "activity/updates", history: "activity/history", journal: "activity/covered" };
 const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -25,7 +25,7 @@ const RULE_LABEL = { ask_everything: "Ask me everything", small_stuff: "Small st
 const SESSION_MINUTES = [30, 45, 60, 90, 120, 180];
 const DISMISS_REASONS = ["already done", "not needed", "prefer the current plan"];
 const NEXT_DAY_NEWS = {
-  checkin: "A check-in is waiting in Chat.",
+  checkin: "A check-in is waiting in Check-ins.",
   mastery: "A mastery check is ready in Chat.",
   plan_end: "Your plan has ended: choose what's next in Chat.",
   radar: "New material was found.",
@@ -107,6 +107,8 @@ function uuid() {
   return (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)).replace(/-/g, "").slice(0, 12);
 }
 
+// Only web links become links: a stored "javascript:" URL must never run when clicked.
+function safeHref(url) { return /^https?:\/\//i.test(url || "") ? url : null; }
 function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
 function shortTitle(title) { return (title || "").split(":")[0]; }
 function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
@@ -223,7 +225,7 @@ function select(view, sub) {
   if (target.includes("/")) [target, sub] = target.split("/");
   if (!VIEWS.includes(target)) target = "home";
   if (target === "trace" && !devTrace()) target = "home";
-  if (["plan", "chat", "proposals", "activity"].includes(target) && !(app.inProject && project())) target = "home";
+  if (["plan", "chat", "checkins", "proposals", "activity"].includes(target) && !(app.inProject && project())) target = "home";
   if (target === "home") app.inProject = false;
   remember("inProject", app.inProject ? "yes" : "no");
   if (target === "activity" && sub && ACTIVITY_TABS[sub]) app.activityTab = sub;
@@ -268,6 +270,9 @@ function renderHeader() {
   cp.hidden = !proposals; cp.textContent = proposals;
   const ca = document.getElementById("count-activity");
   ca.hidden = !unread; ca.textContent = unread;
+  const waiting = p && p.session && p.session.flow === "checkin" ? 1 : 0;
+  const cc = document.getElementById("count-checkins");
+  cc.hidden = !waiting; cc.textContent = waiting;
   tabs.querySelectorAll("button").forEach((b) => {
     if (b.dataset.view === app.view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   });
@@ -277,7 +282,7 @@ function render() {
   if (!app.state) return;
   renderHeader();
   for (const view of VIEWS) document.getElementById("view-" + view).classList.toggle("shown", view === app.view);
-  const renderers = { home: renderHome, plan: renderPlan, chat: renderChat, proposals: renderProposals,
+  const renderers = { home: renderHome, plan: renderPlan, chat: renderChat, checkins: renderCheckins, proposals: renderProposals,
     activity: renderActivity, trace: renderTrace };
   if (renderers[app.view]) renderers[app.view](document.getElementById("view-" + app.view));
   // A view drawn while a step runs gets fresh buttons: keep them disabled until the step is done.
@@ -297,7 +302,7 @@ function planCard(entry) {
   const chips = [];
   const jump = (label, view) => h("button", { class: "attention-chip", onclick: () => openProject(entry.id, view) }, label);
   if (a.intake) chips.push(jump("Interview in progress", "chat"));
-  if (a.checkin) chips.push(jump("Check-in waiting", "chat"));
+  if (a.checkin) chips.push(jump("Check-in waiting", "checkins"));
   if (a.mastery) chips.push(jump("Mastery check open", "chat"));
   if (entry.awaiting) chips.push(jump(entry.awaiting === "updates_choice" ? "Choose updates" : "Plan ended: what next?", "chat"));
   if (a.proposals) chips.push(jump(plural(a.proposals, "proposal"), "proposals"));
@@ -621,6 +626,124 @@ function intakeAnswersView(answers) {
       .map((f) => [h("dt", {}, q[f]), h("dd", {}, answerText(f, answers[f]))])));
 }
 
+// Check-ins: the one waiting, the ones coming up, reminders in the learner's calendar, and the past ones
+
+function hourText(hour) { return `${String(hour).padStart(2, "0")}:00`; }
+
+function sessionsByDate(content) {
+  const all = [];
+  for (const m of content.modules) m.sessions.forEach((s, i) => all.push({ ...s, module: m, number: i + 1 }));
+  return all.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+function checkinWaiting(p) {
+  const session = p.session;
+  const thread = h("div", { class: "chat thread", "aria-live": "polite" },
+    session.messages.filter((m) => m.kind === "checkin" && m.at >= session.started_at && m.role !== "system")
+      .map((m) => h("div", { class: "msg " + m.role }, m.role === "planner" ? h("span", { class: "who" }, "Planner") : null, m.text)));
+  const box = h("textarea", { rows: 2, placeholder: "For example: done, or I only got halfway", "aria-label": "Your answer" });
+  const send = async () => {
+    const message = box.value.trim();
+    if (!message) return box.focus();
+    await act("Reading your answer", () => api("POST", "/api/chat", { project_id: p.id, message }));
+    return undefined;
+  };
+  box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
+  return h("div", { class: "card stack checkin-waiting" },
+    h("h2", {}, "Your check-in"),
+    thread,
+    h("div", { class: "composer" }, box, h("button", { class: "button", onclick: send }, "Send")));
+}
+
+function upcomingCard(p, pl, settings) {
+  const today = app.state.today;
+  const next = sessionsByDate(pl.content).filter((s) => ["scheduled", "moved"].includes(s.status) && s.date >= today).slice(0, 5);
+  const tracking = p.tracking_on;
+  return h("div", { class: "card stack" },
+    h("h2", {}, "Coming up"),
+    tracking ? h("p", { class: "muted small" }, `The day after each session, from ${hourText(settings.checkin_hour)}, I ask how it went.`) : null,
+    next.length ? h("ul", { class: "checkin-list" }, next.map((s) => h("li", {},
+      h("div", {}, h("strong", {}, fmtDate(s.date)), ` · ${shortTitle(s.module.title)}, session ${s.number} · ${s.minutes} min`),
+      tracking ? h("div", { class: "small muted" }, `Check-in ${fmtDate(addDays(s.date, 1))} from ${hourText(settings.checkin_hour)}`) : null)))
+      : h("p", { class: "muted" }, "No sessions left in this plan."));
+}
+
+function reminderCard(p, settings) {
+  const time = h("input", { type: "time", value: settings.study_time, "aria-label": "Study time", class: "narrow-time" });
+  const download = async () => {
+    if (!time.value) return time.focus();
+    if (time.value !== settings.study_time && !(await saveSettings({ settings: { study_time: time.value } }, "Study time saved."))) return undefined;
+    window.location.assign(`/api/projects/${encodeURIComponent(p.id)}/calendar.ics`);
+    return undefined;
+  };
+  time.addEventListener("change", () => { if (time.value) saveSettings({ settings: { study_time: time.value } }, "Study time saved."); });
+  return h("div", { class: "card stack" },
+    h("h2", {}, "Reminders in your calendar"),
+    h("p", { class: "muted" }, "I can't send you emails or messages, but your calendar can remind you. Download your upcoming "
+      + "sessions and open the file with your calendar app: each session gets a reminder 15 minutes before it starts."),
+    h("div", { class: "row" }, h("label", {}, "I study at", time),
+      h("button", { class: "button small", onclick: download }, "Download calendar file")),
+    h("p", { class: "small muted" }, `Times use your time zone, ${settings.timezone} (change it in Settings). If your plan changes, download it again.`));
+}
+
+function pastCard(pl) {
+  const sessions = Object.fromEntries(sessionsByDate(pl.content).map((s) => [s.id, s]));
+  const past = (pl.checkins || []).slice().reverse();
+  const OUTCOME = { done: ["done ✓", "pass"], partial: ["partly done", "pass"], not_done: ["missed", "fail"] };
+  return h("div", { class: "card stack" },
+    h("h2", {}, "Past check-ins"),
+    past.length ? h("ul", { class: "checkin-list" }, past.map((c) => {
+      const s = sessions[c.session_id];
+      const [label, tone] = OUTCOME[c.outcome] || ["waiting for you", ""];
+      return h("li", {},
+        h("div", { class: "row spread nowrap" },
+          h("strong", {}, s ? `${shortTitle(s.module.title)}, session ${s.number} (${fmtDate(s.date)})` : "A session"),
+          h("span", { class: "tag " + tone }, label)),
+        h("p", { class: "small muted" }, c.question),
+        c.answer ? h("p", { class: "small" }, h("strong", {}, "You: "), c.answer) : null);
+    })) : h("p", { class: "muted" }, "No check-ins yet. The first comes the day after your first session."));
+}
+
+function renderCheckins(el) {
+  const p = project();
+  const pl = plan();
+  const settings = app.state.learner.settings;
+  if (!pl || !pl.content) {
+    el.replaceChildren(h("div", { class: "card stack" },
+      h("p", {}, "Check-ins start once you've accepted a plan."),
+      h("div", { class: "row" }, h("button", { class: "button", onclick: () => select(p.proposals.length ? "proposals" : "chat") },
+        p.proposals.length ? "Review your plan" : "Answer the interview"))));
+    return;
+  }
+  if (p.state !== "active") {
+    // Only an active plan has sessions ahead: no "coming up" list and no calendar file for the others.
+    const why = {
+      archived: "This plan is archived, so there are no check-ins. Restart it from All plans to pick it up again.",
+      paused: "This plan is paused after two quiet weeks. Tell me you're back (in Chat, or I'm back on All plans) and I'll propose a catch-up plan; check-ins start again from there.",
+      radar_only: "You feel confident with this topic, so check-ins have stopped. New material still arrives in Activity.",
+    }[p.state];
+    el.replaceChildren(h("div", { class: "card" }, h("p", {}, why)), pastCard(pl));
+    return;
+  }
+  const session = p.session;
+  const cards = [];
+  if (session && session.flow === "checkin") cards.push(checkinWaiting(p));
+  else if (session && session.flow === "mastery") {
+    cards.push(h("div", { class: "card row spread" }, h("p", {}, "A mastery check is open."),
+      h("button", { class: "button small", onclick: () => select("chat") }, "Go to Chat")));
+  }
+  if (!p.tracking_on) {
+    cards.push(h("div", { class: "card row spread" }, h("p", {}, "Check-ins are off for this plan."),
+      h("button", { class: "button small ghost", onclick: async () => {
+        if (await saveSettings({ projects: { [p.id]: { tracking_on: true } } }, "Check-ins on.")) render();
+      } }, "Turn them on")));
+  }
+  cards.push(upcomingCard(p, pl, settings), reminderCard(p, settings), pastCard(pl));
+  el.replaceChildren(...cards);
+  const thread = el.querySelector(".thread");
+  if (thread) thread.scrollTop = thread.scrollHeight;
+}
+
 // Plan and calendar
 
 function renderPlan(el) {
@@ -677,7 +800,7 @@ function moduleCard(p, pl, m) {
       minutes ? `${minutes} min video` : ""].filter(Boolean).join(" · ");
     resources.append(h("li", {},
       h("div", { class: "resource-main" },
-        item.url ? h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, item.title) : h("span", {}, item.title),
+        safeHref(item.url) ? h("a", { href: safeHref(item.url), target: "_blank", rel: "noopener noreferrer" }, item.title) : h("span", {}, item.title),
         meta ? h("span", { class: "small muted" }, " · " + meta) : null,
         ref.note ? h("p", { class: "small muted note" }, ref.note) : null),
       h("div", { class: "resource-side" },
@@ -831,7 +954,7 @@ function draftView(content) {
       h("p", { class: "small" }, m.known ? "Already known" : `${plural(m.sessions.length, "session")}, from ${fmtDate(m.sessions[0] && m.sessions[0].date)}`),
       h("ul", { class: "ops" }, m.resources.map((r) => {
         const item = itemOf(r.item_id);
-        return h("li", {}, item.url ? h("a", { href: item.url, target: "_blank", rel: "noopener noreferrer" }, item.title) : item.title,
+        return h("li", {}, safeHref(item.url) ? h("a", { href: safeHref(item.url), target: "_blank", rel: "noopener noreferrer" }, item.title) : item.title,
           r.origin === "learner" ? [" ", h("span", { class: "tag learner" }, "your addition")] : null,
           r.role === "optional" ? " (optional)" : "");
       })))));
@@ -993,7 +1116,7 @@ function renderUpdates(el) {
   const cards = [];
   const question = p.session && p.session.flow === "checkin" ? p.session.messages.filter((m) => m.role === "planner").pop() : null;
   if (question) cards.push(h("div", { class: "card stack" }, h("h3", {}, "Check-in waiting"), h("p", {}, question.text),
-    h("div", { class: "row" }, h("button", { class: "button small", onclick: () => select("chat") }, "Answer in Chat"))));
+    h("div", { class: "row" }, h("button", { class: "button small", onclick: () => select("checkins") }, "Answer it"))));
   if (p.proposals.length) cards.push(h("div", { class: "card row spread" }, h("p", {}, `${plural(p.proposals.length, "proposal")} waiting for you.`),
     h("button", { class: "button small ghost", onclick: () => select("proposals") }, "Review")));
   const list = h("div", { class: "card stack" },
@@ -1217,7 +1340,8 @@ document.getElementById("next-day").addEventListener("click", async () => {
   if (!result) return;
   const news = [...new Set(result.ran)].map((k) => NEXT_DAY_NEWS[k]).filter(Boolean);
   toast(`It's now ${fmtDate(result.today, true)}. ${news.length ? news.join(" ") : "Nothing was due."}`);
-  if (app.inProject && app.view !== "chat" && result.ran.some((k) => ["checkin", "mastery", "plan_end"].includes(k))) select("chat");
+  if (app.inProject && result.ran.includes("checkin") && project() && project().session && project().session.flow === "checkin") select("checkins");
+  else if (app.inProject && app.view !== "chat" && result.ran.some((k) => ["mastery", "plan_end"].includes(k))) select("chat");
 });
 document.addEventListener("click", (e) => {
   document.querySelectorAll("details.menu[open], details.session[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });

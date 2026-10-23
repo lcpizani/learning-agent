@@ -13,7 +13,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
@@ -21,6 +21,16 @@ from app.config import APP_ROOT, ConfigError, Mode, Settings, load_settings
 from app.service import LearningService, ServiceError
 
 STATIC_DIR = APP_ROOT / "static"
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    """Browsers must check for a newer file on every load (a 304 when unchanged). Without it a browser can keep an
+    old app.js after an update, and the new page then runs the old script: a new tab falls back to the home page."""
+
+    def file_response(self, *args: Any, **kwargs: Any):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 class NewProject(BaseModel):
@@ -144,6 +154,12 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
     def edit_plan(project_id: str, body: OpsBody) -> dict:
         return svc().edit_plan(project_id, body.ops)
 
+    @app.get("/api/projects/{project_id}/calendar.ics")
+    def calendar(project_id: str, request: Request) -> Response:
+        name, text = svc().calendar(project_id, app_url=str(request.base_url))
+        return Response(text, media_type="text/calendar; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
     @app.get("/api/projects/{project_id}/history")
     def history(project_id: str) -> dict:
         return svc().history(project_id)
@@ -237,7 +253,7 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
         service = svc()
         return {"events": service.trace.since(since, project_id), "last_seq": service.trace.last_seq}
 
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", RevalidatedStaticFiles(directory=STATIC_DIR), name="static")
     return app
 
 

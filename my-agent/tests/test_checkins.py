@@ -163,3 +163,45 @@ def test_notifications_are_marked_read(env):
     assert client.post("/api/notifications/read", json={"project_id": project_id}).json()["marked"] >= 1
     assert state(client)["notifications"] == []
     assert client.post("/api/notifications/read", json={"project_id": "missing"}).status_code == 404
+
+
+def miss_replies(*new_dates):
+    """Scripted check-in results that each move the missed Monday session to the given date."""
+    return [{"structured": {"outcome": "not_done", "needs_change": True, "reason": "Missed.",
+                            "change_set": [{"op": "move_session", "session_id": "m1-s1", "new_date": day}],
+                            "reply": f"Shall I move it to {day}?"}} for day in new_dates]
+
+
+def test_checkin_context_lists_the_free_days_and_sessions_ahead(env):
+    client, service, _ = env
+    first_checkin(client)
+    request = [e for e in service.trace.since(0) if e["kind"] == "model_request" and e["purpose"] == "checkin.question"][-1]
+    context = request["messages"][0]["content"]
+    assert "Free days to move this session to" in context and "(2026-11" in context
+    assert "Sessions already scheduled: Wednesday, October 28 (2026-10-28): m1-s2" in context
+
+
+def test_a_move_that_cannot_apply_is_fixed_before_the_learner_sees_it(env):
+    client, service, _ = env
+    project_id = first_checkin(client)
+    set_preset(client, "ask_everything")
+    # Monday Nov 2 is in a week already full (3 sessions of the learner's 3): the move would break the weekly load.
+    service._scripts[project_id].replies["checkin.result"] = miss_replies("2026-11-02", "${next_free_slot}")
+    project = say(client, project_id, "No, I missed it")
+    failures = [e for e in service.trace.since(0) if e["kind"] == "validation_failure" and e["purpose"] == "checkin.result"]
+    assert len(failures) == 1 and "can't be made" in failures[0]["errors"][0] and "minutes of sessions" in failures[0]["errors"][0]
+    texts = [m["text"] for m in project["session"]["messages"]]
+    assert not any("2026-11-02" in t for t in texts)  # the learner never saw the move that could not apply
+    assert not any("couldn't be proposed" in t for t in texts)
+    [proposal] = project["proposals"]
+    assert proposal["change_set"][0]["new_date"] != "2026-11-02"
+
+
+def test_a_move_still_wrong_after_one_fix_changes_nothing_and_offers_retry(env):
+    client, service, _ = env
+    project_id = first_checkin(client)
+    service._scripts[project_id].replies["checkin.result"] = miss_replies("2026-11-02", "2026-11-02")
+    project = say(client, project_id, "No, I missed it")
+    assert project["proposals"] == [] and project["plan"]["version"] == 1
+    assert project["retry"] == "chat" and project["session"]["flow"] == "checkin"  # the check-in stays open
+    assert not any("2026-11-02" in m["text"] for m in project["session"]["messages"])

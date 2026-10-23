@@ -23,6 +23,16 @@ from app.service import LearningService, ServiceError
 STATIC_DIR = APP_ROOT / "static"
 
 
+class RevalidatedStaticFiles(StaticFiles):
+    """Browsers must check for a newer file on every load (a 304 when unchanged). Without it a browser can keep an
+    old app.js after an update, and the new page then runs the old script: a new tab falls back to the home page."""
+
+    def file_response(self, *args: Any, **kwargs: Any):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 class NewProject(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
 
@@ -243,7 +253,7 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
         service = svc()
         return {"events": service.trace.since(since, project_id), "last_seq": service.trace.last_seq}
 
-    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.mount("/static", RevalidatedStaticFiles(directory=STATIC_DIR), name="static")
     return app
 
 

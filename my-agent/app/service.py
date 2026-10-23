@@ -13,7 +13,7 @@ import sqlite3
 import sys
 import threading
 from contextlib import contextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -1291,6 +1291,23 @@ class LearningService:
             self.save_project(project)
             return {"version": version.number}
 
+    def calendar(self, project_id: str, *, app_url: str = "") -> tuple[str, str]:
+        """The plan's upcoming sessions as an iCalendar file. Returns the file name and the text."""
+        from app.domain.calendar import plan_calendar
+
+        with self.locked():
+            project = self.load_project(project_id)
+            plan = self.plan_of(project)
+            if not plan.versions:
+                raise ServiceError("Accept a plan first; then its sessions can go in your calendar.", 409)
+            learner = self.load_learner()
+            hour, minute = map(int, learner.settings.study_time.split(":"))
+            text = plan_calendar(plan_id=plan.id, title=project.title, content=versions.current_content(plan),
+                                 today=self.today(), timezone=learner.settings.timezone,
+                                 study_time=time(hour, minute), now=self.now(), app_url=app_url)
+        slug = re.sub(r"[^a-z0-9]+", "-", project.title.lower()).strip("-")[:40] or "plan"
+        return f"{slug}-sessions.ics", text
+
     def history(self, project_id: str) -> dict[str, Any]:
         project = self.load_project(project_id)
         return versions.history(self.plan_of(project))
@@ -1326,8 +1343,8 @@ class LearningService:
             learner = self.load_learner()
             if "approval_rules" in body:
                 learner.approval_rules = ApprovalRules.model_validate(body["approval_rules"])
-            if "settings" in body:
-                learner.settings = LearnerSettings.model_validate(body["settings"])
+            if "settings" in body:  # a partial update keeps the other settings
+                learner.settings = LearnerSettings.model_validate({**learner.settings.model_dump(), **body["settings"]})
             if "patterns" in body:
                 learner.patterns = self.edited_patterns(learner, body["patterns"])
             self.save_learner(learner)
@@ -1380,6 +1397,7 @@ class LearningService:
                 "offset_days": learner.clock_offset_days,
                 "budget": {"used": self.budget.used, "limit": self.budget.limit},
                 "learner": {
+                    "settings": learner.settings.model_dump(mode="json"),
                     "approval_rules": learner.approval_rules.model_dump(mode="json"),
                     "preset_label": rules.PRESET_LABELS.get(learner.approval_rules.preset or "", "Custom rules"),
                 },

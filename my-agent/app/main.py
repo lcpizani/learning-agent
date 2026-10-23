@@ -13,7 +13,7 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
@@ -143,6 +143,12 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
     @app.post("/api/projects/{project_id}/plan/edit")
     def edit_plan(project_id: str, body: OpsBody) -> dict:
         return svc().edit_plan(project_id, body.ops)
+
+    @app.get("/api/projects/{project_id}/calendar.ics")
+    def calendar(project_id: str, request: Request) -> Response:
+        name, text = svc().calendar(project_id, app_url=str(request.base_url))
+        return Response(text, media_type="text/calendar; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
     @app.get("/api/projects/{project_id}/history")
     def history(project_id: str) -> dict:

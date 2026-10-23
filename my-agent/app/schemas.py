@@ -230,6 +230,7 @@ class Pattern(Model):
 class LearnerSettings(Model):
     timezone: str = "UTC"
     checkin_hour: int = Field(default=9, ge=0, le=23)
+    study_time: str = Field(default="18:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")  # for the calendar file
 
 
 class ProjectIndexEntry(Model):

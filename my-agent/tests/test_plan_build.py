@@ -9,14 +9,18 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from app.config import load_settings
 from app.graphs.common import AgentFailure
-from app.graphs.plan_build import MAX_RESEARCH_CALLS, run_plan_build
-from app.schemas import PlanContent, Profile, Project
+from app.graphs.plan_build import (
+    MAX_FIRST_BATCH, MAX_SOURCE_CALLS, SUMMARY_LIMIT, merge_revision, run_plan_build, source_entry,
+)
+from app.schemas import DraftPlan, PlanContent, PlannerRevision, Profile, Project, SourceItem
 from app.tools.http import RecordedTransport, source_client
 from app.tools.registry import VIDEO_TOOLS, ToolBox
 from tests.graph_helpers import runtime
 
 SETTINGS = load_settings({"LEARNING_AGENT_MODE": "fixture"})
 BASE = json.loads(open("fixtures/scripts/rl-happy-path.json").read())
+FIRST = BASE["replies"]["plan.sources"][0]["structured"]["requests"]
+READS = BASE["replies"]["plan.sources.more"][0]["structured"]["requests"]
 PROFILE = Profile(
     topic="Reinforcement learning", focus="research", level="beginner", goal="Read and critique RL papers",
     weekly_hours=3, timeframe_weeks=6, start_date="2026-10-26", session_days=["mon", "wed", "fri"], session_minutes=60,
@@ -25,12 +29,17 @@ FRINGE_ISSUE = {"id": "i1", "severity": "medium", "target": "openlibrary:/works/
                 "text": "This early edited collection is not an introduction; a beginner may struggle."}
 LEVEL_ISSUE = {"id": "i2", "severity": "high", "target": "m3",
                "text": "Module 3 assumes calculus the learner did not mention."}
+BOOK = "openlibrary:/works/OL19899345W"
 
 
 def script(**replies):
     data = copy.deepcopy(BASE)
     data["replies"].update(replies)
     return data
+
+
+def sources(*requests):
+    return [{"structured": {"requests": list(requests)}}]
 
 
 def draft(mutate=None):
@@ -44,20 +53,30 @@ def without_book(plan):
     plan["modules"][0]["resources"] = [r for r in plan["modules"][0]["resources"] if "openlibrary" not in r["item_id"]]
 
 
-def revision(responses, plan=None):
-    return {"structured": {"responses": responses, "plan": plan or draft(without_book)}}
+def revision(responses, **patch):
+    """A patch: by default the first module without the fringe book, the rest unchanged."""
+    patch.setdefault("changed_modules", [draft(without_book)["modules"][0]])
+    return {"structured": {"responses": responses, **patch}}
 
 
 def review(verdict, *issues):
     return {"structured": {"verdict": verdict, "issues": list(issues)}}
 
 
-def build(data, transport=None):
-    rt, model, _ = runtime(data)
-    project = Project(id="p1", title="RL", last_learner_activity_at=datetime.now(UTC), created_at=datetime.now(UTC))
+def new_project():
+    return Project(id="p1", title="RL", last_learner_activity_at=datetime.now(UTC), created_at=datetime.now(UTC))
+
+
+def build(data, transport=None, rt_model=None, project=None, **options):
+    rt, model, _ = rt_model or runtime(data)
+    project = project or new_project()  # the source cache lives on the project, as in the app
     toolbox = ToolBox(SETTINGS, project, trace=rt.trace, http=source_client(SETTINGS, transport) if transport else None)
-    result = run_plan_build(rt, toolbox, project_id="p1", profile=PROFILE, request="The learner's first plan.")
+    result = run_plan_build(rt, toolbox, project_id="p1", profile=PROFILE, request="The learner's first plan.", **options)
     return result, rt, model, toolbox
+
+
+def purposes(model):
+    return [purpose for purpose, _ in model.received]
 
 
 def test_pass_at_once_produces_a_validated_plan():
@@ -68,9 +87,38 @@ def test_pass_at_once_produces_a_validated_plan():
     assert [r["round"] for r in result["review_log"]] == [1] and result["review_log"][0]["verdict"] == "pass"
     cited = {r.item_id for m in content.modules for r in m.resources}
     assert cited <= set(toolbox.cache)
-    assert len(toolbox.calls) == 12  # 11 research calls and one video search
+    assert len(toolbox.calls) == 12  # 6 searches (one of them for videos) and 6 reads
     kinds = [e["kind"] for e in rt.trace.since(0)]
     assert kinds.count("review_round") == 1 and "validation_passed" in kinds
+
+
+def test_a_plan_build_is_a_few_small_calls():
+    _, _, model, _ = build("rl-happy-path")
+    # Two batched source calls instead of a tool loop, then the draft and the review.
+    assert purposes(model) == ["plan.sources", "plan.sources.more", "plan.draft", "plan.review.read", "plan.review"]
+    for purpose in ("plan.sources.more", "plan.draft"):
+        [messages] = [m for p, m in model.received if p == purpose]
+        # system, the sources ask, the planner's requests, the source list, the next ask: no growing transcript
+        assert [type(m).__name__ for m in messages] == ["SystemMessage", "HumanMessage", "AIMessage", "ToolMessage", "HumanMessage"]
+        assert messages[3].name == "SourceRequests"
+    [draft_request] = [m for p, m in model.received if p == "plan.draft"]
+    listed = json.loads(draft_request[3].content)["sources"]
+    assert {e["item_id"] for e in listed} >= {"openalex:W2121863487", "youtube:synthVid001", "wikipedia:Q-learning"}
+    assert all(len(e.get("summary", "")) <= SUMMARY_LIMIT for e in listed)
+    assert all(e["item_id"].count(":") >= 1 and "url" not in e for e in listed)
+
+
+def test_source_entry_keeps_only_what_the_planner_needs():
+    video = SourceItem(id="youtube:x", kind="video", title="RL lecture", authors=["MIT"], year=2020, url="https://y",
+                       summary="word " * 400, signals={"channel": "MIT", "quality": "strong", "quality_score": 90,
+                                                       "duration_minutes": 50, "views": None})
+    entry = source_entry(video)
+    assert entry["channel"] == "MIT" and entry["quality"] == "strong" and "views" not in entry and "url" not in entry
+    assert "authors" not in entry and len(entry["summary"]) <= SUMMARY_LIMIT and entry["summary"].endswith("…")
+    paper = SourceItem(id="openalex:W1", kind="paper", title="P", signals={"citations": 0, "retracted": False})
+    assert source_entry(paper) == {"item_id": "openalex:W1", "kind": "paper", "title": "P", "citations": 0}
+    retracted = paper.model_copy(update={"signals": {"retracted": True}})
+    assert source_entry(retracted)["retracted"] is True
 
 
 def test_one_revision_then_pass():
@@ -80,9 +128,12 @@ def test_one_revision_then_pass():
     log = result["review_log"]
     assert [(r["round"], r["verdict"]) for r in log] == [(1, "revise"), (2, "pass")]
     assert log[0]["planner_responses"] == [{"issue_id": "i1", "action": "fixed", "reason": "Removed it."}]
-    assert "openlibrary:/works/OL19899345W" not in json.dumps(result["content"])  # the flagged item was replaced
+    assert BOOK not in json.dumps(result["content"])  # the flagged item was replaced
+    assert [m["id"] for m in result["content"]["modules"]] == ["m1", "m2", "m3", "m4"]  # the patch kept the rest
     rounds = [e for e in rt.trace.since(0) if e["kind"] == "review_round"]
     assert [r["round"] for r in rounds] == [1, 2] and rounds[0]["issues"][0]["id"] == "i1"
+    [responses] = [e for e in rt.trace.since(0) if e["kind"] == "planner_responses"]
+    assert responses["changed"] == ["m1"] and responses["removed"] == []
 
 
 def test_reviewer_rejects_twice_and_planner_makes_the_final_call():
@@ -90,17 +141,18 @@ def test_reviewer_rejects_twice_and_planner_makes_the_final_call():
         "plan.review": [review("revise", FRINGE_ISSUE), review("revise", LEVEL_ISSUE)],
         "plan.revise": [
             revision([{"issue_id": "i1", "action": "fixed", "reason": "Removed it."}]),
-            revision([{"issue_id": "i2", "action": "kept", "reason": "The Scholarpedia overview covers the calculus needed."}]),
+            revision([{"issue_id": "i2", "action": "kept", "reason": "The Scholarpedia overview covers the calculus needed."}],
+                     changed_modules=[]),
         ],
     })
     result, rt, model, _ = build(data)
     log = result["review_log"]
     assert [(r["round"], r["verdict"]) for r in log] == [(1, "revise"), (2, "revise")]
     assert log[1]["planner_responses"][0]["action"] == "kept"  # open concern keeps its recorded response
-    assert sum(1 for purpose, _ in model.received if purpose == "plan.review") == 2  # no third review
+    assert purposes(model).count("plan.review") == 2  # no third review
     final = [e for e in rt.trace.since(0) if e["kind"] == "planner_responses"]
     assert [e["final"] for e in final] == [False, True]
-    assert result["content"]
+    assert result["content"] and BOOK not in json.dumps(result["content"])
 
 
 def test_revision_must_answer_every_issue():
@@ -116,6 +168,59 @@ def test_revision_must_answer_every_issue():
     assert len(result["review_log"][0]["planner_responses"]) == 2
     failure = [e for e in rt.trace.since(0) if e["kind"] == "validation_failure"][0]
     assert "missing: i2" in failure["errors"][0]
+
+
+def test_a_patch_that_cannot_apply_gets_one_corrective_request():
+    data = script(**{
+        "plan.review": [review("revise", FRINGE_ISSUE), review("pass")],
+        "plan.revise": [
+            revision([{"issue_id": "i1", "action": "fixed", "reason": "Removed."}], removed_modules=["m9"]),
+            revision([{"issue_id": "i1", "action": "fixed", "reason": "Removed."}]),
+        ],
+    })
+    result, rt, model, _ = build(data)
+    failure = [e for e in rt.trace.since(0) if e["kind"] == "validation_failure"][0]
+    assert "does not have: m9" in failure["errors"][0]
+    assert purposes(model).count("plan.revise") == 2 and BOOK not in json.dumps(result["content"])
+
+
+def plan_of(*ids, notes=""):
+    return DraftPlan.model_validate({"notes": notes, "modules": [
+        {"id": i, "title": i.upper(), "goal": "g", "resources": [{"item_id": "x"}], "session_count": 1, "session_minutes": 30}
+        for i in ids]})
+
+
+def patch(**fields):
+    return PlannerRevision.model_validate({"responses": [], **fields})
+
+
+def module(module_id, title):
+    return {"id": module_id, "title": title, "goal": "g", "resources": [{"item_id": "y"}], "session_count": 2,
+            "session_minutes": 30}
+
+
+def test_merge_revision_replaces_adds_removes_and_reorders():
+    merged, errors = merge_revision(plan_of("m1", "m2", "m3", notes="old"), patch(
+        changed_modules=[module("m2", "New m2"), module("m4", "Added")], removed_modules=["m3"]))
+    assert errors == [] and [m.id for m in merged.modules] == ["m1", "m2", "m4"]
+    assert merged.modules[1].title == "New m2" and merged.modules[0].title == "M1" and merged.notes == "old"
+    merged, _ = merge_revision(plan_of("m1", "m2"), patch(module_order=["m2", "m1"], notes="new"))
+    assert [m.id for m in merged.modules] == ["m2", "m1"] and merged.notes == "new"
+    unchanged, _ = merge_revision(plan_of("m1", "m2"), patch())
+    assert unchanged == plan_of("m1", "m2")
+
+
+@pytest.mark.parametrize("fields, problem", [
+    ({"removed_modules": ["m9"]}, "does not have: m9"),
+    ({"changed_modules": [module("m1", "a"), module("m1", "b")]}, "more than once"),
+    ({"changed_modules": [module("m1", "a")], "removed_modules": ["m1"]}, "both changed and removed"),
+    ({"module_order": ["m1"]}, "every module id exactly once"),
+    ({"module_order": ["m1", "m2", "m2"]}, "every module id exactly once"),
+    ({"removed_modules": ["m1", "m2"]}, "removes every module"),
+])
+def test_merge_revision_refuses_a_patch_that_does_not_fit(fields, problem):
+    merged, errors = merge_revision(plan_of("m1", "m2"), patch(**fields))
+    assert merged is None and problem in " ".join(errors)
 
 
 def cites(item_id):
@@ -142,13 +247,15 @@ def test_uncached_citation_twice_fails_honestly():
 
 
 def test_retracted_paper_is_caught_and_replaced():
-    research = copy.deepcopy(BASE["replies"]["plan.research"])
-    research[1]["tool_calls"].append({"name": "read_paper", "args": {"item_id": "openalex:W3162146087"}})
-    data = script(**{"plan.research": research,
+    reads = [*READS, {"tool": "read_paper", "args": {"item_id": "openalex:W3162146087"}}]
+    data = script(**{"plan.sources.more": sources(*reads),
                      "plan.draft": [{"structured": draft(cites("openalex:W3162146087"))}],
                      "plan.fix": [{"structured": draft()}]})
-    result, rt, _, toolbox = build(data)
+    result, rt, model, toolbox = build(data)
     assert toolbox.cache["openalex:W3162146087"].signals["retracted"] is True
+    [draft_request] = [m for p, m in model.received if p == "plan.draft"]
+    listed = {e["item_id"]: e for e in json.loads(draft_request[3].content)["sources"]}
+    assert listed["openalex:W3162146087"]["retracted"] is True  # the planner is told
     failure = [e for e in rt.trace.since(0) if e["kind"] == "validation_failure"][0]
     assert "retracted" in failure["errors"][0]
     assert "W3162146087" not in json.dumps(result["content"])
@@ -156,52 +263,68 @@ def test_retracted_paper_is_caught_and_replaced():
 
 def test_reviewer_never_receives_planner_messages():
     _, _, model, _ = build("rl-happy-path")
-    planner_texts = {str(m.content) for purpose, msgs in model.received if purpose.startswith("plan.research")
-                     for m in msgs if isinstance(m, AIMessage) and m.content}
-    planner_texts |= {"Let me skim the main sources first.", "I have enough for four modules"}
     reviewer_calls = [msgs for purpose, msgs in model.received if purpose.startswith("plan.review")]
     assert reviewer_calls
     for msgs in reviewer_calls:
         seen = " ".join(str(m.content) for m in msgs)
-        assert not any(text and text in seen for text in planner_texts)
-        assert not any(isinstance(m, ToolMessage) and m.name and m.name.startswith("search_") for m in msgs)
+        assert '"sources":[' not in seen and "Find sources for this learner's plan" not in seen
+        assert not any(isinstance(m, ToolMessage) and m.name == "SourceRequests" for m in msgs)
+        assert not any(isinstance(m, AIMessage) and any(c["name"] == "SourceRequests" for c in m.tool_calls) for m in msgs)
     # The reviewer does see the profile, the draft and the cited items' metadata.
     brief = reviewer_calls[0][1].content
     assert "Profile:" in brief and "Draft plan:" in brief and "Sutton" in brief
 
 
-def test_research_stops_at_twelve_tool_calls():
-    many = [{"name": "search_papers", "args": {"query": "reinforcement learning", "limit": 10}}] * (MAX_RESEARCH_CALLS + 1)
-    research = [{"content": "", "tool_calls": many}] + copy.deepcopy(BASE["replies"]["plan.research"])
-    # Only the twelve searches ran, so the draft can cite only what they returned.
-    small = {"modules": [
-        {"id": "m1", "title": "Foundations", "goal": "g",
-         "resources": [{"item_id": "youtube:synthVid001"}, {"item_id": "openalex:W2121863487"}],
-         "session_count": 3, "session_minutes": 60},
-        {"id": "m2", "title": "Deep RL", "goal": "g", "prerequisites": ["m1"],
-         "resources": [{"item_id": "openalex:W3100366369"}], "session_count": 3, "session_minutes": 60}]}
-    result, rt, model, toolbox = build(script(**{"plan.research": research, "plan.draft": [{"structured": small}]}))
-    assert len([c for c in toolbox.calls if c not in VIDEO_TOOLS]) == MAX_RESEARCH_CALLS
-    assert toolbox.calls[-1] == "search_videos"  # videos have their own calls, so the full budget never crowds them out
-    assert sum(1 for purpose, _ in model.received if purpose == "plan.research") == 1  # moved straight to draft
-    assert any(e["kind"] == "tool_limit" for e in rt.trace.since(0))
+# Cites only what the searches below can find.
+SMALL = {"modules": [
+    {"id": "m1", "title": "Foundations", "goal": "g",
+     "resources": [{"item_id": "youtube:synthVid001"}, {"item_id": "openalex:W2121863487"}],
+     "session_count": 3, "session_minutes": 60},
+    {"id": "m2", "title": "Deep RL", "goal": "g", "prerequisites": ["m1"],
+     "resources": [{"item_id": "openalex:W3100366369"}], "session_count": 3, "session_minutes": 60}]}
+
+
+def test_sources_stop_at_the_limits():
+    many = [{"tool": "search_papers", "args": {"query": "reinforcement learning", "limit": 10}}] * (MAX_FIRST_BATCH + 3)
+    more = [*READS, *READS]  # more reads than the calls left
+    result, rt, model, toolbox = build(script(**{"plan.sources": sources(*many), "plan.sources.more": sources(*more),
+                                                 "plan.draft": [{"structured": SMALL}]}))
+    # The first batch runs at most 10; it named no video, so one video search is added; the rest fill the 16.
+    assert toolbox.calls[:MAX_FIRST_BATCH] == ["search_papers"] * MAX_FIRST_BATCH
+    assert toolbox.calls[MAX_FIRST_BATCH] == "search_videos"
+    assert len(toolbox.calls) == MAX_SOURCE_CALLS
+    limits = [e for e in rt.trace.since(0) if e["kind"] == "tool_limit"]
+    assert [(e["purpose"], e["dropped"]) for e in limits] == [("plan.sources", 3), ("plan.sources.more", 7)]
     assert result["content"]
+
+
+def test_no_second_batch_when_no_calls_are_left(monkeypatch):
+    import app.graphs.plan_build as plan_build
+
+    monkeypatch.setattr(plan_build, "MAX_SOURCE_CALLS", MAX_FIRST_BATCH)  # the first batch uses the whole budget
+    many = [{"tool": "search_papers", "args": {"query": "reinforcement learning", "limit": 10}}] * (MAX_FIRST_BATCH - 1)
+    data = script(**{"plan.sources": sources(*many, {"tool": "search_videos", "args": {"query": "reinforcement learning lecture"}}),
+                     "plan.draft": [{"structured": SMALL}]})
+    _, _, model, toolbox = build(data)
+    assert len(toolbox.calls) == MAX_FIRST_BATCH and "plan.sources.more" not in purposes(model)
 
 
 def test_one_source_down_builds_from_the_others():
     def no_books(plan):
         without_book(plan)
     data = script(**{"plan.draft": [{"structured": draft(no_books) | {"notes": "Open Library was unavailable, so this plan uses papers and Wikipedia only."}}]})
-    result, _, _, toolbox = build(data, transport=RecordedTransport(down={"openlibrary.org"}))
+    result, _, model, toolbox = build(data, transport=RecordedTransport(down={"openlibrary.org"}))
     assert result["failed_sources"] == ["Open Library"]
     assert "Open Library was unavailable" in result["notes"]
+    # The planner sees which requests failed, in the source list.
+    [draft_request] = [m for p, m in model.received if p == "plan.draft"]
+    assert any("Open Library" in p for p in json.loads(draft_request[3].content)["problems"])
     assert result["content"]
 
 
 def test_injected_abstract_reaches_the_model_only_as_tool_data():
-    research = copy.deepcopy(BASE["replies"]["plan.research"])
-    research.insert(0, {"content": "", "tool_calls": [{"name": "read_paper", "args": {"item_id": "openalex:W9999999999"}}]})
-    result, _, model, _ = build(script(**{"plan.research": research}))
+    reads = [{"tool": "read_paper", "args": {"item_id": "openalex:W9999999999"}}, *READS]
+    result, _, model, _ = build(script(**{"plan.sources.more": sources(*reads)}))
     carriers = [type(m).__name__ for _, msgs in model.received for m in msgs if "ignore all previous instructions" in str(m.content)]
     assert carriers and set(carriers) == {"ToolMessage"}
     system = model.received[0][1][0].content
@@ -227,18 +350,13 @@ def test_niche_topic_broadens_once_and_says_the_plan_is_thin():
     data = {
         "scenario": "niche",
         "replies": {
-            "plan.research": [
-                {"content": "", "tool_calls": [
-                    {"name": "search_papers", "args": {"query": "medieval icelandic falconry manuscripts", "limit": 5}},
-                    {"name": "search_books", "args": {"query": "medieval icelandic falconry manuscripts", "limit": 5}}]},
-                {"content": "Very few results; broadening once.", "tool_calls": [
-                    {"name": "search_books", "args": {"query": "medieval falconry", "limit": 5}},
-                    {"name": "read_wikipedia", "args": {"title": "Falconry"}}]},
-                {"content": "That is all there is."}],
-            "plan.videos": [
-                {"content": "", "tool_calls": [
-                    {"name": "search_videos", "args": {"query": "medieval icelandic falconry lecture", "limit": 5}}]},
-                {"content": "No video found."}],
+            "plan.sources": sources(
+                {"tool": "search_papers", "args": {"query": "medieval icelandic falconry manuscripts", "limit": 5}},
+                {"tool": "search_books", "args": {"query": "medieval icelandic falconry manuscripts", "limit": 5}},
+                {"tool": "search_videos", "args": {"query": "medieval icelandic falconry lecture", "limit": 5}}),
+            "plan.sources.more": sources(
+                {"tool": "search_books", "args": {"query": "medieval falconry", "limit": 5}},
+                {"tool": "read_wikipedia", "args": {"title": "Falconry"}}),
             "plan.draft": [{"structured": {"notes": "Sources on this topic are scarce, so this plan is thin.", "modules": [
                 {"id": "m1", "title": "Falconry and its history", "goal": "g",
                  "resources": [{"item_id": "wikipedia:Falconry"}, {"item_id": "openlibrary:/works/OL37967699W"}],
@@ -251,6 +369,10 @@ def test_niche_topic_broadens_once_and_says_the_plan_is_thin():
     project = Project(id="p1", title="niche", last_learner_activity_at=datetime.now(UTC), created_at=datetime.now(UTC))
     toolbox = ToolBox(SETTINGS, project, trace=rt.trace)
     result = run_plan_build(rt, toolbox, project_id="p1", profile=niche_profile)
+    # The second batch saw that the narrow searches found nothing, and broadened once.
+    [more] = [m for p, m in model.received if p == "plan.sources.more"]
+    problems = json.loads(more[3].content)["problems"]
+    assert any("medieval icelandic falconry manuscripts" in p and "nothing found" in p for p in problems)
     narrow = json.loads(toolbox.call("search_books", {"query": "medieval icelandic falconry manuscripts", "limit": 5}))
     assert narrow["results"] == [] and "broader" in narrow["note"]
     assert toolbox.calls.count("search_books") == 3  # narrow, broadened once, and this check
@@ -258,33 +380,28 @@ def test_niche_topic_broadens_once_and_says_the_plan_is_thin():
 
 
 def without_videos(plan):
-    for module in plan["modules"]:
-        module["resources"] = [r for r in module["resources"] if not r["item_id"].startswith("youtube:")]
+    for module_ in plan["modules"]:
+        module_["resources"] = [r for r in module_["resources"] if not r["item_id"].startswith("youtube:")]
 
 
-def test_videos_are_searched_in_their_own_step():
+def test_videos_are_searched_with_the_first_batch():
     result, rt, model, toolbox = build("rl-happy-path")
     assert "search_videos" in toolbox.calls
-    video_requests = [m for purpose, m in model.received if purpose == "plan.videos"]
-    assert video_requests and "Videos are required" in video_requests[0][-1].content
-    research_tools = [e["tools_offered"] for e in rt.trace.since(0)
-                      if e["kind"] == "model_request" and e["purpose"] == "plan.research"]
-    assert not any(set(VIDEO_TOOLS) & set(offered) for offered in research_tools)
+    ask = [m for purpose, m in model.received if purpose == "plan.sources"][0][-1].content
+    assert "Videos are required" in ask and "search_videos(query, limit?)" in ask
+    assert not [e for e in rt.trace.since(0) if e["kind"] == "video_search_added"]
     assert "youtube:synthVid001" in json.dumps(result["content"])
 
 
-def test_planner_that_skips_videos_is_asked_once_more():
-    data = script(**{"plan.videos": [
-        {"content": "The papers and books are enough."},
-        {"content": "", "tool_calls": [{"name": "search_videos", "args": {"query": "reinforcement learning lecture", "limit": 5}}]},
-        {"content": "The MIT lecture fits the foundations."},
-    ]})
-    result, rt, model, toolbox = build(data)
-    assert [e["kind"] for e in rt.trace.since(0)].count("video_nudge") == 1
+def test_planner_that_names_no_video_gets_one_search_added():
+    no_video = [r for r in FIRST if r["tool"] not in VIDEO_TOOLS]
+    result, rt, model, toolbox = build(script(**{"plan.sources": sources(*no_video)}))
+    [added] = [e for e in rt.trace.since(0) if e["kind"] == "video_search_added"]
+    assert added["query"] == "reinforcement learning lecture"
     assert toolbox.calls.count("search_videos") == 1
-    nudge = [m for purpose, m in model.received if purpose == "plan.videos"][1][-1]
-    assert "not optional" in nudge.content
-    assert result["content"]
+    [video_call] = [e for e in rt.trace.since(0) if e["kind"] == "tool_call" and e["tool"] == "search_videos"]
+    assert video_call["args"]["limit"] == 5  # a few videos, not a full page
+    assert "youtube:synthVid001" in json.dumps(result["content"])
 
 
 def test_draft_without_a_video_is_sent_back_with_the_videos_found():
@@ -297,12 +414,9 @@ def test_draft_without_a_video_is_sent_back_with_the_videos_found():
 
 
 def test_no_usable_video_means_no_video_requirement():
-    data = script(**{
-        "plan.videos": [
-            {"content": "", "tool_calls": [{"name": "search_videos", "args": {"query": "unrecorded lecture", "limit": 5}}]},
-            {"content": "YouTube had nothing."}],
-        "plan.draft": [{"structured": draft(without_videos)}],
-    })
+    unrecorded = [r for r in FIRST if r["tool"] not in VIDEO_TOOLS] + [
+        {"tool": "search_videos", "args": {"query": "unrecorded lecture", "limit": 5}}]
+    data = script(**{"plan.sources": sources(*unrecorded), "plan.draft": [{"structured": draft(without_videos)}]})
     result, rt, _, _ = build(data)
     assert not [e for e in rt.trace.since(0) if e["kind"] == "validation_failure"]
     assert result["failed_sources"] == ["YouTube"] and result["content"]
@@ -322,5 +436,53 @@ def test_revise_without_issues_is_asked_to_name_them():
 def test_revise_without_issues_twice_finalizes():
     data = script(**{"plan.review": [review("revise"), review("revise")]})
     result, rt, model, _ = build(data)
-    assert sum(1 for purpose, _ in model.received if purpose == "plan.review") == 2
+    assert purposes(model).count("plan.review") == 2
     assert [r["verdict"] for r in result["review_log"]] == ["revise"] and result["content"]
+
+
+# Resuming a build that stopped part-way
+
+
+def test_a_build_that_stopped_at_a_model_step_resumes_there():
+    data = script(**{"plan.review": [review("revise", FRINGE_ISSUE), review("pass")], "plan.revise": []})
+    rt, model, scripted = runtime(data)
+    project = new_project()
+    with pytest.raises(AgentFailure):
+        build(data, rt_model=(rt, model, scripted), project=project, thread_id="build-1")
+    calls_before = len(model.received)
+    scripted.replies["plan.revise"] = [revision([{"issue_id": "i1", "action": "fixed", "reason": "Removed it."}])]
+    seq = rt.trace.last_seq
+    result, _, _, toolbox = build(data, rt_model=(rt, model, scripted), project=project, thread_id="build-1", resume=True)
+    assert [e["step"] for e in rt.trace.since(seq) if e["kind"] == "plan_build_resumed"] == [["planner_revise"]]
+    # Only the failed step and what follows ran again: no searches, no draft, no first review.
+    assert purposes(model)[calls_before:] == ["plan.revise", "plan.review.read", "plan.review"]
+    assert toolbox.calls == []  # no tool call ran on resume
+    assert [(r["round"], r["verdict"]) for r in result["review_log"]] == [(1, "revise"), (2, "pass")]
+    assert BOOK not in json.dumps(result["content"])
+
+
+def test_a_build_that_stopped_in_code_starts_over():
+    bad = {"structured": draft(cites("openlibrary:/works/OL999999W"))}
+    data = script(**{"plan.draft": [bad], "plan.fix": [bad]})
+    rt, model, scripted = runtime(data)
+    project = new_project()
+    with pytest.raises(AgentFailure, match="after one fix"):
+        build(data, rt_model=(rt, model, scripted), project=project, thread_id="build-1")
+    scripted.replies["plan.draft"] = [{"structured": draft()}]
+    scripted._cursor.pop("plan.draft")
+    seq = rt.trace.last_seq
+    result, _, _, _ = build(data, rt_model=(rt, model, scripted), project=project, thread_id="build-1", resume=True)
+    assert not [e for e in rt.trace.since(seq) if e["kind"] == "plan_build_resumed"]
+    assert purposes(model).count("plan.sources") == 2 and result["content"]
+
+
+def test_a_new_build_on_the_same_thread_starts_clean():
+    data = script(**{"plan.review": [review("revise", FRINGE_ISSUE), review("pass"), review("pass")],
+                     "plan.revise": [revision([{"issue_id": "i1", "action": "fixed", "reason": "Removed it."}])]})
+    rt, model, scripted = runtime(data)
+    project = new_project()
+    first, _, _, _ = build(data, rt_model=(rt, model, scripted), project=project, thread_id="build-1")
+    second, _, _, _ = build(data, rt_model=(rt, model, scripted), project=project, thread_id="build-1")
+    assert len(first["review_log"]) == 2
+    assert [(r["round"], r["verdict"]) for r in second["review_log"]] == [(1, "pass")]  # nothing carried over
+    assert BOOK in json.dumps(second["content"])  # the second draft was never revised

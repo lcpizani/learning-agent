@@ -136,7 +136,7 @@ def test_intake_answers_are_kept_and_prefill_the_next_form(env):
     assert project["plan"]["intake"]["notes"] == "I prefer videos" and project["plan"]["profile"]["weekly_hours"] == 4.5
     transcript = [m for m in project["session"]["messages"] if m["role"] == "learner"][-1]["text"]
     assert "Q: How long is each session?\nA: 90 minutes (4.5 hours a week)" in transcript
-    research = [e for e in service.trace.since(0) if e["kind"] == "model_request" and e["purpose"] == "plan.research"]
+    research = [e for e in service.trace.since(0) if e["kind"] == "model_request" and e["purpose"] == "plan.sources"]
     assert "I prefer videos" in research[-1]["messages"][0]["content"]
     other = start_project(client, "I want to learn neuroscience")["project_id"]
     form = client.get("/api/state", params={"project_id": other}).json()["project"]["intake"]["answers"]
@@ -178,7 +178,7 @@ def test_learner_rejects_the_first_plan(env):
     assert len(project["proposals"]) == 1
     history = client.get(f"/api/projects/{project_id}/history").json()
     assert history["dismissed"][0]["dismissal_reason"] == "Fewer papers, more videos"
-    research = [e for e in service.trace.since(0) if e["kind"] == "model_request" and e["purpose"] == "plan.research"]
+    research = [e for e in service.trace.since(0) if e["kind"] == "model_request" and e["purpose"] == "plan.sources"]
     assert "Fewer papers, more videos" in research[-1]["messages"][0]["content"]
 
 

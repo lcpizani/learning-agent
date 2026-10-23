@@ -353,11 +353,14 @@ class LearningService:
             request += f" The learner's notes from the intake form: {answers.notes.strip()}"
         self.build_plan(project, plan, request=request, keep=keep)
 
-    def build_plan(self, project: Project, plan: Plan, *, request: str, keep: list[dict] | None = None) -> None:
+    def build_plan(self, project: Project, plan: Plan, *, request: str, keep: list[dict] | None = None,
+                   resume: bool = False) -> None:
+        """Build the plan; resume=True continues a build that stopped at a model step (Retry)."""
         self.new_session(project, "chat")
         try:
             result = run_plan_build(self.runtime(), self.toolbox(project, plan), project_id=project.id,
-                                    profile=plan.profile, request=request, keep=keep)
+                                    profile=plan.profile, request=request, keep=keep,
+                                    thread_id=f"build-{plan.id}", resume=resume)
         except BudgetExhausted:
             self.say(project, "planner", ALLOWANCE_MESSAGE, "notice")
             return
@@ -424,7 +427,7 @@ class LearningService:
                 elif kind == "plan":
                     plan = self.plan_of(project)
                     keep = _learner_keep(plan) if plan.versions else None
-                    self.build_plan(project, plan, request=request or "The learner's plan.", keep=keep)
+                    self.build_plan(project, plan, request=request or "The learner's plan.", keep=keep, resume=True)
                 else:
                     getattr(self, f"_chat_{project.session.flow}")(project, message)
             except BudgetExhausted:

@@ -196,6 +196,10 @@ class ToolBox:
 
     def call(self, name: str, raw_args: dict[str, Any] | None) -> str:
         """Run one tool call and return the observation text the model will see."""
+        return self.observe(name, raw_args)[1]
+
+    def observe(self, name: str, raw_args: dict[str, Any] | None) -> tuple[dict[str, Any], str]:
+        """Run one tool call; return the observation and its capped text."""
         self.calls.append(name)
         if self.on_call:
             self.on_call(name)
@@ -220,7 +224,7 @@ class ToolBox:
         if self.trace:
             self.trace.record("tool_call", project_id=self.project.id, tool=name, args=raw_args, result=text[:2000],
                               error="error" in observation)
-        return text
+        return observation, text
 
     def available(self, name: str) -> bool:
         return name not in VIDEO_TOOLS or self.settings.videos_enabled

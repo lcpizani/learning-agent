@@ -63,7 +63,7 @@
 
 ## 6. Plan build graph
 
-- [x] 6.1 `graphs/plan_build.py`: research (≤12 tool calls), draft, validate with one fix request, review, planner_revise, finalize to a pending proposal
+- [x] 6.1 `graphs/plan_build.py`: research in two batches (≤16 tool calls), draft, validate with one fix request, review, planner_revise as a patch, finalize to a pending proposal; resumable on Retry
 - [x] 6.2 Reviewer isolation: separate message lists; the reviewer gets profile, draft and cited metadata only
 - [x] 6.3 Rejection path: ask why, rebuild with the reason
 - [x] 6.4 Degraded paths: one source down, niche topic broadened once

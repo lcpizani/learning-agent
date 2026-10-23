@@ -194,7 +194,7 @@ Every attempt is traced as `model_request` / `model_response`, plus `validation_
 
 ### 7.3 The tool loop: `run_tools`
 
-Used for research (planner, at most 12 calls), reviewer reads (at most 4) and the check-in history lookup (1). The model is bound to the tools the `ToolBox` offers. The loop runs until the model stops calling tools. Past the cap, every further call gets a "Tool call limit reached" observation and the loop ends. The trace records which tools were actually offered.
+Used for reviewer reads (at most 4) and the check-in history lookup (1). The plan build's research does not loop: it names batches that code runs (section 9.2). The model is bound to the tools the `ToolBox` offers. The loop runs until the model stops calling tools. Past the cap, every further call gets a "Tool call limit reached" observation and the loop ends. The trace records which tools were actually offered.
 
 ### 7.4 Budget
 
@@ -269,8 +269,8 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    research["research<br/>planner + text tools, ≤ 12 calls"] --> videos["videos<br/>planner + video tools, ≤ 4 calls"]
-    videos --> draft["draft<br/>DraftPlan"]
+    sources["sources<br/>SourceRequests: one batch of searches, ≤ 10<br/>(code runs them)"] --> more["more_sources<br/>SourceRequests: reads or one broader search<br/>(≤ 16 tool calls in all)"]
+    more --> draft["draft<br/>DraftPlan from the source list"]
     draft --> validate{"validate<br/>(code)"}
     validate -- "invalid, first time" --> fix["fix<br/>planner corrects"]
     fix --> validate
@@ -278,16 +278,19 @@ flowchart TD
     validate -- "valid, round < 2, not final" --> review["review<br/>reviewer reads ≤ 4, ReviewResult"]
     validate -- "valid, final or round 2 done" --> finalize
     review -- "pass, or no issues after one follow-up" --> finalize["finalize<br/>schedule sessions (code)"]
-    review -- "revise" --> revise["planner_revise<br/>PlannerRevision: fixed or kept, per issue"]
+    review -- "revise" --> revise["planner_revise<br/>PlannerRevision: answers + only the changed modules<br/>(code merges)"]
     revise --> validate
 ```
 
-- **Research:** skills `planner-core`, `planner-research` and the focus skill. The context carries the profile, the capacity, "what to build" and anything to keep (learner items, known modules). Papers, books and Wikipedia only.
-- **Videos:** when the video tools are on, the planner searches YouTube in its own step, with its own 4 calls, so the research budget never crowds videos out. A planner that answers without searching gets one nudge (`video_nudge` in the trace).
+- **Sources:** skills `planner-core`, `planner-research` and the focus skill. The context carries the profile, the capacity, "what to build" and anything to keep (learner items, known modules). Instead of a tool loop that re-sends its growing transcript on every call, the planner names a batch of searches (`SourceRequests`, at most 10, at most 4 video searches) and code runs them all through the `ToolBox`. Code then builds a **source list** from the source cache: per item only the id, kind, title, authors, year, the quality signals and a summary clipped to 300 characters, plus any problems (a source down, nothing found). Video searches default to 5 results.
+- **More sources:** one more call sees the list and names reads (skim, then read), one broader search for a niche topic, or nothing; at most 16 tool calls in all. Requests past a limit are dropped (`tool_limit` in the trace).
+- **Videos:** when the video tools are on, videos are required. A first batch with no video search gets one added for the topic (`video_search_added` in the trace).
+- **What the planner sees:** the draft, fix and revise calls get one tool exchange (the planner's requests, then the source list), never the raw tool output, so each call stays small.
 - **Validate (`domain/validate.py`):** module ids unique; every non-known module has resources and at least one session; session length within the learner's; every agent item in the source cache and not retracted; prerequisites exist, come first and have no cycle; the draft schedules onto the learner's session days within the timeframe and weekly hours.
 - **Validate, videos:** when video tools are on and a video not rated weak was found, the draft must cite at least one video; the error lists the best ones for the fix step.
 - **Review:** the reviewer sees the profile, the draft and cited items' metadata, never the planner's messages. It may call the read tools. A `revise` verdict with no issues is sent back once to name them (`review_without_issues` in the trace); the same answer again finalizes.
-- **Revise:** the planner must answer every issue as `fixed` or `kept` with a reason (checked by code). After round 2 its decision is final.
+- **Revise:** the planner must answer every issue as `fixed` or `kept` with a reason (checked by code), and returns a patch: the changed or added modules in full, removed module ids, and the order only if it changed. `merge_revision()` applies it; a patch that does not fit (an unknown id, a module both changed and removed, an incomplete order) gets the usual one correction. After round 2 its decision is final.
+- **Resume:** the service runs each build on the checkpoint thread `build-<plan id>`. When a build stops at a model step (a gateway timeout, say), Retry resumes at that step (`plan_build_resumed` in the trace) and the searches and draft are not paid for twice. A build that stopped in code (the fix still invalid) starts over, and a new build on the same thread starts clean.
 - **Finalize:** `schedule_draft()` places sessions on free session days in order, within weekly capacity.
 
 The service then stores the review log, inherits completed modules for a derived plan, and creates a **draft proposal** (`trigger="intake"`). The learner accepts, edits or rejects it.
@@ -485,7 +488,7 @@ classDiagram
 - **PlanContent:** modules (id, title, goal, order, prerequisites, known, resources, sessions, rationale) and `timeframe_weeks`.
 - **Session:** date, minutes, resource IDs, status (`scheduled`, `done`, `missed`, `moved`, `skipped`) and `moved_from` dates. Session status is tracking data updated in place on the current version; structure changes only through new versions.
 
-The structured outputs (`IntakeReading`, `DraftPlan`, `ReviewResult`, `PlannerRevision`, `ChatTurn`, `CheckInResult`, `MasteryScript`, `MasteryTurn`, `MasteryGrade`, `RadarTriage`, `JournalWrite`, `PatternUpdate`, `EndingTurn`, `ScopeDecision`) live in the same file. Their field descriptions are part of the prompt, because they are sent to the model as the tool schema.
+The structured outputs (`IntakeReading`, `SourceRequests`, `DraftPlan`, `ReviewResult`, `PlannerRevision`, `ChatTurn`, `CheckInResult`, `MasteryScript`, `MasteryTurn`, `MasteryGrade`, `RadarTriage`, `JournalWrite`, `PatternUpdate`, `EndingTurn`, `ScopeDecision`) live in the same file. Their field descriptions are part of the prompt, because they are sent to the model as the tool schema.
 
 ## 13. Storage
 
@@ -495,7 +498,7 @@ The structured outputs (`IntakeReading`, `DraftPlan`, `ReviewResult`, `PlannerRe
 - **BrokerStore** (hosted): broker visitor objects. It creates with `If-None-Match: *` and updates with `If-Match: <etag>`. On 412 it reloads and reapplies, up to a retry limit, and never overwrites blindly.
 - Both enforce the visitor storage allowance (`StorageFull`). `prune_cache()` and the 200-message session cap keep records small.
 
-LangGraph checkpoints are separate: `checkpoints.sqlite` locally, in memory when hosted.
+LangGraph checkpoints (each plan build's steps, so Retry can resume) are separate: `checkpoints.sqlite` locally, in memory when hosted.
 
 ## 14. The workshop broker and the model
 
@@ -559,7 +562,7 @@ A plain JavaScript single page with no build step. Views: Home (project cards), 
 ## 18. Testing and fixtures
 
 - `uv run --locked pytest -q` runs the whole suite in fixture mode. An autouse fixture forbids network access, and the clock is injected.
-- **Scripted model** (`app/fixture_model.py`): `fixtures/scripts/<scenario>.json` maps each purpose (such as `plan.research`, `chat`, `checkin.result`) to a list of replies: plain text, tool calls or structured output. Replies can be chosen by the learner's last message (`choose`/`if_any`) or by application variables (`if_var`, `${session_id}`), and can repeat (`repeat_last`) or cycle (`cycle`). The scenario is picked from the first message. Tests can override `service._scripts[project_id].replies[...]` to script exact failures.
+- **Scripted model** (`app/fixture_model.py`): `fixtures/scripts/<scenario>.json` maps each purpose (such as `plan.sources`, `chat`, `checkin.result`) to a list of replies: plain text, tool calls or structured output. Replies can be chosen by the learner's last message (`choose`/`if_any`) or by application variables (`if_var`, `${session_id}`), and can repeat (`repeat_last`) or cycle (`cycle`). The scenario is picked from the first message. Tests can override `service._scripts[project_id].replies[...]` to script exact failures.
 - **Recorded sources:** `fixtures/record_sources.py` records live responses once (free, no model). Two fixtures are synthetic and labeled so: `synthetic-injection.json` and `youtube.json`.
 - **Coverage by file:** `test_domain` (operations, validation, rules, triggers), `test_tools`, `test_plan_build`, `test_intake`, `test_checkins`, `test_mastery`, `test_journal`, `test_lifecycle`, `test_http` (every endpoint), `test_chat_changes`, `test_platform` (broker contract and storage), `test_shell` (manifest, packaging, env example), `test_skills`, plus design-fix and wiring tests.
 

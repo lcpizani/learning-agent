@@ -49,10 +49,16 @@ def test_retry_after_a_failed_plan_build(env):
     assert project["retry"] == "plan" and project["proposals"] == []
     assert "Retry" in project["session"]["messages"][-1]["text"]
     script.replies["plan.draft"] = draft
-    script._cursor.pop("plan.research", None)
+    searches = script.used("plan.sources") + script.used("plan.sources.more")
+    seq = service.trace.last_seq
     assert client.post("/api/chat/retry", json={"project_id": project_id}).json() == {"ok": True}
     project = state(client)
     assert project["retry"] is None and [p["trigger"] for p in project["proposals"]] == ["intake"]
+    # Retry resumes at the step that failed: the searches are not paid for twice.
+    assert script.used("plan.sources") + script.used("plan.sources.more") == searches
+    resumed = [e for e in service.trace.since(seq) if e["kind"] == "plan_build_resumed"]
+    assert [e["step"] for e in resumed] == [["draft"]]
+    assert not [e for e in service.trace.since(seq) if e["kind"] == "tool_call" and e["tool"].startswith("search_")]
     assert client.post("/api/chat/retry", json={"project_id": project_id}).status_code == 409
 
 

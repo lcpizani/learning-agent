@@ -29,112 +29,98 @@
     }
    }
   ],
-  "plan.research": [
+  "plan.sources": [
    {
-    "content": "Let me skim the main sources first.",
-    "tool_calls": [
-     {
-      "name": "search_papers",
-      "args": {
-       "query": "reinforcement learning",
-       "limit": 10
+    "structured": {
+     "requests": [
+      {
+       "tool": "search_papers",
+       "args": {
+        "query": "reinforcement learning",
+        "limit": 10
+       }
+      },
+      {
+       "tool": "search_books",
+       "args": {
+        "query": "reinforcement learning",
+        "limit": 5
+       }
+      },
+      {
+       "tool": "search_wikipedia",
+       "args": {
+        "query": "reinforcement learning",
+        "limit": 3
+       }
+      },
+      {
+       "tool": "search_papers",
+       "args": {
+        "query": "policy gradient methods",
+        "limit": 5
+       }
+      },
+      {
+       "tool": "search_papers",
+       "args": {
+        "query": "deep q-network",
+        "limit": 5
+       }
+      },
+      {
+       "tool": "search_videos",
+       "args": {
+        "query": "reinforcement learning lecture",
+        "limit": 5
+       }
       }
-     },
-     {
-      "name": "search_books",
-      "args": {
-       "query": "reinforcement learning",
-       "limit": 5
-      }
-     },
-     {
-      "name": "search_wikipedia",
-      "args": {
-       "query": "reinforcement learning",
-       "limit": 3
-      }
-     }
-    ]
-   },
-   {
-    "content": "These look right; reading the strongest candidates.",
-    "tool_calls": [
-     {
-      "name": "read_paper",
-      "args": {
-       "item_id": "openalex:W2121863487"
-      }
-     },
-     {
-      "name": "read_paper",
-      "args": {
-       "item_id": "openalex:W2107726111"
-      }
-     },
-     {
-      "name": "read_book",
-      "args": {
-       "item_id": "openlibrary:/works/OL19899345W"
-      }
-     },
-     {
-      "name": "read_wikipedia",
-      "args": {
-       "title": "Reinforcement learning"
-      }
-     },
-     {
-      "name": "read_wikipedia",
-      "args": {
-       "title": "Markov decision process"
-      }
-     },
-     {
-      "name": "read_wikipedia",
-      "args": {
-       "title": "Q-learning"
-      }
-     }
-    ]
-   },
-   {
-    "content": "Now the two method families.",
-    "tool_calls": [
-     {
-      "name": "search_papers",
-      "args": {
-       "query": "policy gradient methods",
-       "limit": 5
-      }
-     },
-     {
-      "name": "search_papers",
-      "args": {
-       "query": "deep q-network",
-       "limit": 5
-      }
-     }
-    ]
-   },
-   {
-    "content": "I have enough for four modules: foundations, value methods, policy gradients and critical reading."
+     ]
+    }
    }
   ],
-  "plan.videos": [
+  "plan.sources.more": [
    {
-    "content": "Now the lectures.",
-    "tool_calls": [
-     {
-      "name": "search_videos",
-      "args": {
-       "query": "reinforcement learning lecture",
-       "limit": 5
+    "structured": {
+     "requests": [
+      {
+       "tool": "read_paper",
+       "args": {
+        "item_id": "openalex:W2121863487"
+       }
+      },
+      {
+       "tool": "read_paper",
+       "args": {
+        "item_id": "openalex:W2107726111"
+       }
+      },
+      {
+       "tool": "read_book",
+       "args": {
+        "item_id": "openlibrary:/works/OL19899345W"
+       }
+      },
+      {
+       "tool": "read_wikipedia",
+       "args": {
+        "title": "Reinforcement learning"
+       }
+      },
+      {
+       "tool": "read_wikipedia",
+       "args": {
+        "title": "Markov decision process"
+       }
+      },
+      {
+       "tool": "read_wikipedia",
+       "args": {
+        "title": "Q-learning"
+       }
       }
-     }
-    ]
-   },
-   {
-    "content": "The MIT lecture is strong and opens the foundations module. The Markov decision process explainer is good backup; the trading-bot video is clickbait."
+     ]
+    }
    }
   ],
   "plan.draft": [
@@ -627,8 +613,8 @@
   "intake.derived",
   "mastery.turn",
   "plan.draft",
-  "plan.research",
   "plan.review",
-  "plan.videos"
+  "plan.sources",
+  "plan.sources.more"
  ]
 }

@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: Research then draft
-The plan build SHALL run research (planner with search and read tools, at most 12 tool calls), then draft a `DraftPlan` citing only `item_id`s from the source cache.
+The plan build SHALL research in two batches: the planner names searches (`SourceRequests`, at most 10, at most 4 video searches), code runs them and gives the planner a compact source list; one more batch names reads or one broader search, with at most 16 tool calls in all. Later planner calls SHALL see the source list, never the raw tool output. The planner then drafts a `DraftPlan` citing only `item_id`s from the source cache.
 
 #### Scenario: Tool call cap
-- **WHEN** the planner requests a 13th tool call
-- **THEN** research stops and the graph moves to draft
+- **WHEN** the planner names more requests than the limits allow
+- **THEN** the extra requests are dropped, the trace records it, and the graph moves on to draft
+
+#### Scenario: Retry resumes
+- **WHEN** a build stops at a model step, for example on a gateway timeout, and the learner presses Retry
+- **THEN** the build resumes at that step without repeating the searches or the draft
 
 ### Requirement: Validation with one corrective request
 Code SHALL validate the draft; on failure the planner SHALL get one corrective request quoting the errors; if that also fails, the run SHALL fail honestly and keep prior work.
@@ -15,7 +19,7 @@ Code SHALL validate the draft; on failure the planner SHALL get one corrective r
 - **THEN** the first draft is rejected, the corrective request quotes the error, and the fixed draft goes to review
 
 ### Requirement: Independent review loop
-The reviewer SHALL receive the profile, the draft and the cited items' metadata, never the planner's messages or rationale, may call its read tools, and returns a `ReviewResult`. On `revise`, the planner SHALL answer every issue in a `PlannerRevision`. After at most 2 review rounds, the latest plan goes forward with each open concern's recorded response.
+The reviewer SHALL receive the profile, the draft and the cited items' metadata, never the planner's messages or rationale, may call its read tools, and returns a `ReviewResult`. On `revise`, the planner SHALL answer every issue in a `PlannerRevision` and return only the modules it changed, added or removed; code merges the patch into the draft. After at most 2 review rounds, the latest plan goes forward with each open concern's recorded response.
 
 #### Scenario: Zero, one and two rounds
 - **WHEN** scripted runs have the reviewer pass at once, revise once, and revise twice

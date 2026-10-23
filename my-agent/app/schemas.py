@@ -7,7 +7,7 @@ never mutated; every change produces a new version.
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -455,7 +455,7 @@ class DraftModule(Model):
     resources: list[DraftResource] = []
     session_count: int = Field(ge=0, le=20)
     session_minutes: int = Field(ge=10, le=480)
-    rationale: str = ""
+    rationale: str = Field(default="", description="One short sentence")
 
 
 class DraftPlan(Model):
@@ -465,12 +465,28 @@ class DraftPlan(Model):
 
 class ReviewResult(Model):
     verdict: Literal["pass", "revise"]
-    issues: list[Issue] = []
+    issues: list[Issue] = Field(default=[], description="Every problem to fix; required when the verdict is revise")
+
+
+class SourceRequest(Model):
+    tool: Literal["search_papers", "search_books", "search_wikipedia", "search_videos",
+                  "read_paper", "read_book", "read_wikipedia", "read_video"]
+    args: dict[str, Any] = Field(description="The tool's arguments, such as {\"query\": \"...\"} or {\"item_id\": \"...\"}")
+
+
+class SourceRequests(Model):
+    """One batch of searches and reads; the application runs them all and returns the sources found."""
+    requests: list[SourceRequest] = Field(default=[], description="Empty when you have enough")
 
 
 class PlannerRevision(Model):
+    """A patch to the current draft: only what changed. The application merges it into the draft."""
     responses: list[IssueResponse]
-    plan: DraftPlan
+    changed_modules: list[DraftModule] = Field(default=[], description=(
+        "Only the modules you changed or added, each complete with its id. Leave out every module you did not change."))
+    removed_modules: list[str] = Field(default=[], description="Ids of modules you removed")
+    module_order: list[str] = Field(default=[], description="Only when the order changed: every module id, in the new order")
+    notes: str | None = Field(default=None, description="New notes for the learner; leave out to keep the current notes")
 
 
 class CheckInQuestion(Model):

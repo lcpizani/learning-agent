@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 from app.config import APP_ROOT, ConfigError, Mode, load_settings
 from app.main import create_app
 
+SLUG = json.loads((APP_ROOT / "workshop-app.json").read_text())["slug"]
+
 
 def test_fixture_mode(fixture_settings):
     assert fixture_settings.mode is Mode.FIXTURE
@@ -107,7 +109,7 @@ def test_package_excludes_env_and_local_data(tmp_path):
     (root / ".local" / "data").mkdir(parents=True)
     (root / ".local" / "data" / "learning.sqlite").write_text("private")
     output = tmp_path / "out" / "learning-agent.zip"
-    result = _package(root, "build", "--slug", "learning-agent", "--output", str(output))
+    result = _package(root, "build", "--slug", SLUG, "--output", str(output))
     assert result.returncode == 0, result.stderr
     names = zipfile.ZipFile(output).namelist()
     assert "workshop-app.json" in names and "uv.lock" in names and "app/main.py" in names
@@ -126,7 +128,7 @@ def test_package_refuses_wrong_slug(tmp_path):
 def test_package_refuses_undeclared_root_file(tmp_path):
     root = _copy_app(tmp_path)
     (root / "notes.txt").write_text("private")
-    result = _package(root, "build", "--slug", "learning-agent", "--output", str(tmp_path / "x.zip"))
+    result = _package(root, "build", "--slug", SLUG, "--output", str(tmp_path / "x.zip"))
     assert result.returncode != 0
     assert "Undeclared root source: notes.txt" in result.stderr
 
@@ -134,6 +136,6 @@ def test_package_refuses_undeclared_root_file(tmp_path):
 def test_package_refuses_filled_credential(tmp_path):
     root = _copy_app(tmp_path)
     (root / ".env.example").write_text("WORKSHOP_DEVELOPMENT_TOKEN=abc123\n")
-    result = _package(root, "build", "--slug", "learning-agent", "--output", str(tmp_path / "x.zip"))
+    result = _package(root, "build", "--slug", SLUG, "--output", str(tmp_path / "x.zip"))
     assert result.returncode != 0
     assert "credential field" in result.stderr

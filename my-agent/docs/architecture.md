@@ -185,7 +185,7 @@ Runtime(trace, budget, model_for, today, checkpointer, scripted)
 
 Every model decision is a Pydantic schema such as `DraftPlan`, `ReviewResult`, `ChatTurn` or `CheckInResult`.
 
-1. The schema is offered as a tool with `tool_choice="auto"` (some reasoning models refuse a forced tool).
+1. The schema is offered as the only tool with `tool_choice="required"`, so the model must call it. With `"auto"`, models often answered in prose and failed the build. A provider that refuses a forced tool (Claude with thinking on) gets `"auto"` instead, for the rest of the process.
 2. The reply is parsed from the tool call. If the model answered with JSON as text instead, that JSON is accepted when it validates.
 3. An optional `validate` callback adds semantic checks. For example, intake requires subtopics for a broad topic, plan revision must answer every issue, and radar triage may only pick listed candidates.
 4. On any error, the model gets **exactly one** corrective request that quotes its output and the errors. A second failure raises `AgentFailure`, which the service reports to the learner.

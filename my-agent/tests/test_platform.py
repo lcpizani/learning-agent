@@ -139,6 +139,27 @@ def test_hosted_bootstrap_with_matching_run_id():
 # Chat model factory
 
 
+def _profiles(max_output):
+    return {"selection": {"modelId": "deepseek/deepseek-v4.1-flash", "profileId": "deepseek-auto"},
+            "profiles": [{"id": "glm-auto", "modelId": "z-ai/glm-5.3-flash", "maxOutputTokens": 999},
+                         {"id": "deepseek-auto", "modelId": "deepseek/deepseek-v4.1-flash", "maxOutputTokens": max_output}]}
+
+
+def test_output_cap_is_raised_but_never_above_the_advertised_capacity():
+    c, broker = client(broker=FakeBroker(boot=boot_body(inference=_profiles(32768))))
+    c.chat_model().invoke("hi")
+    assert json.loads(broker.model_requests()[0].content)["max_completion_tokens"] == 16384
+    c, broker = client(broker=FakeBroker(boot=boot_body(inference=_profiles(8000))))
+    c.chat_model().invoke("hi")
+    assert json.loads(broker.model_requests()[0].content)["max_completion_tokens"] == 8000
+
+
+def test_output_cap_stays_at_4096_when_nothing_is_advertised():
+    c, broker = client()
+    c.chat_model().invoke("hi")
+    assert json.loads(broker.model_requests()[0].content)["max_completion_tokens"] == 4096
+
+
 def test_model_requests_carry_fresh_operation_ids_and_profile():
     c, broker = client()
     model = c.chat_model()

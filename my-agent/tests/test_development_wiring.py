@@ -31,7 +31,7 @@ def test_development_mode_runs_the_scope_gate_through_the_gateway(tmp_path):
     [request] = broker.model_requests()
     body = json.loads(request.content)
     assert body["model"] == "deepseek/deepseek-v4.1-flash" and body["tools"][0]["function"]["name"] == "ScopeDecision"
-    assert body["tool_choice"] == "auto"  # reasoning models refuse a forced tool
+    assert body["tool_choice"] == "required"  # prose replies used to fail builds under "auto"
     assert "parallel_tool_calls" not in body
     assert "scope" in body["messages"][0]["content"].lower()
     assert request.headers["X-Workshop-Expected-Profile"] == "deepseek-auto"
@@ -85,3 +85,24 @@ def test_a_text_reply_is_logged_clearly(tmp_path):
     lines = (tmp_path / "logs" / "trace.jsonl").read_text().splitlines()
     responses = [json.loads(line) for line in lines if '"model_response"' in line]
     assert responses[0]["content"] == texts[0] and responses[0]["usage"] == {"input_tokens": 1, "output_tokens": 1}
+
+
+def test_a_refused_forced_tool_falls_back_to_auto(tmp_path):
+    from app.graphs import common
+    common._FORCING_REFUSED.clear()
+    decline = {"in_scope": False, "reason": "Politics", "message": "That's outside what I cover for now."}
+    call = {"id": "t1", "type": "function", "function": {"name": "ScopeDecision", "arguments": json.dumps(decline)}}
+    refusal = httpx.Response(400, json={"error": {"message": "Thinking may not be enabled when tool_choice forces tool use."}})
+    broker = FakeBroker(boot=boot_body(), completions=[refusal, completion(finish="tool_calls", content=None, tool_calls=[call])])
+    settings = load_settings({"WORKSHOP_DEVELOPMENT_URL": "https://gw.test/api/development",
+                              "WORKSHOP_DEVELOPMENT_TOKEN": "dev-token", "LOCAL_DATA_DIR": str(tmp_path)})
+    service = LearningService(settings, SqliteStore(tmp_path / "records.sqlite"),
+                              broker=BrokerClient(settings, transport=httpx.MockTransport(broker)))
+    client = TestClient(create_app(settings, service))
+    result = client.post("/api/projects", json={"message": "Teach me about the government of Iran"}).json()
+    assert result["declined"] is True and result["message"] == decline["message"]
+    choices = [json.loads(r.content)["tool_choice"] for r in broker.model_requests()]
+    assert choices == ["required", "auto"]
+    assert service.budget.used == 1
+    assert len(common._FORCING_REFUSED) == 1
+    common._FORCING_REFUSED.clear()

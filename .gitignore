@@ -1,1 +1,5 @@
 .DS_Store
+# Upload ZIPs and packager leftovers
+*.zip
+*.manifest.json
+trash-*/

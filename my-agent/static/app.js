@@ -594,7 +594,8 @@ function intakeForm(p) {
     h("div", {}, h("h2", {}, p.intake.sent ? "Your answers" : "A few questions before I research your plan"),
       h("p", { class: "muted small" }, p.intake.sent
         ? "These didn't go through. Change anything you like and send them again, or press Retry."
-        : "Answer in your own words. I'll read everything together, so you don't need to be precise.")),
+        : "Answer in your own words. I'll read everything together, so you don't need to be precise."),
+      h("p", { class: "muted small" }, "Your answers and chats are saved so your plan is here next time. Leave out anything private, like passwords or health or financial details.")),
     h("h3", {}, "Your topic"),
     ask("topic", topic), ask("interests", interests), ask("goal", goal),
     choose("focus", radios("focus", q.focus)), ask("prior_knowledge", prior),

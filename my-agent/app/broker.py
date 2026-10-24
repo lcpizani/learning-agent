@@ -18,6 +18,11 @@ from app.config import Mode, Settings
 
 CONTRACT_VERSION = "workshop.app.v1"
 STORAGE_SCHEMA = "chat.v1"
+# A plan draft has used up to ~4,000 output tokens, and reasoning tokens count toward
+# the cap too, so 4,096 cut drafts off. Every profile advertises 32,768; 16,384 leaves
+# room without reserving the full capacity on each request.
+OUTPUT_TOKENS = 16384
+FALLBACK_OUTPUT_TOKENS = 4096  # the original policy, for a broker that advertises no capacity
 BROKER_TIMEOUT = httpx.Timeout(90.0, connect=15.0)
 
 
@@ -36,6 +41,7 @@ class Bootstrap:
     profile_id: str
     storage_schema: str | None
     visitor_bytes: int | None
+    max_output_tokens: int | None = None  # the selected profile's advertised capacity
 
 
 def base_headers(settings: Settings) -> dict[str, str]:
@@ -81,9 +87,14 @@ class BrokerClient:
             self._bootstrap = check_bootstrap(response.json(), self.settings)
         return self._bootstrap
 
-    def chat_model(self, *, max_tokens: int = 4096) -> ChatOpenAI:
+    def chat_model(self, *, max_tokens: int = OUTPUT_TOKENS) -> ChatOpenAI:
         boot = self.bootstrap()
-        return make_chat_model(self.settings, boot, transport=self.transport, max_tokens=max_tokens)
+        return make_chat_model(self.settings, boot, transport=self.transport, max_tokens=output_tokens(boot, max_tokens))
+
+
+def output_tokens(boot: Bootstrap, requested: int) -> int:
+    """The output cap to request: never above what the broker advertises, 4,096 when it advertises nothing."""
+    return min(requested, boot.max_output_tokens or FALLBACK_OUTPUT_TOKENS)
 
 
 def check_bootstrap(body: dict[str, Any], settings: Settings) -> Bootstrap:
@@ -99,6 +110,9 @@ def check_bootstrap(body: dict[str, Any], settings: Settings) -> Bootstrap:
         if settings.mode is Mode.HOSTED and body.get("runId") != settings.run_id:
             raise BrokerError("Bootstrap run id does not match WORKSHOP_RUN_ID.")
         selection = body["inference"]["selection"]
+        profile = next((p for p in body["inference"].get("profiles") or []
+                        if p.get("id") == selection["profileId"] and p.get("modelId") == selection["modelId"]), {})
+        advertised = profile.get("maxOutputTokens")
         storage = body.get("storage") or {}
         return Bootstrap(
             mode=body["mode"],
@@ -106,6 +120,7 @@ def check_bootstrap(body: dict[str, Any], settings: Settings) -> Bootstrap:
             profile_id=selection["profileId"],
             storage_schema=storage.get("schema"),
             visitor_bytes=storage.get("visitorBytes"),
+            max_output_tokens=advertised if isinstance(advertised, int) and advertised > 0 else None,
         )
     except (KeyError, TypeError) as error:
         raise BrokerError(f"Bootstrap response is missing {error}.") from error
@@ -141,7 +156,7 @@ def make_chat_model(
     boot: Bootstrap,
     *,
     transport: httpx.BaseTransport | None = None,
-    max_tokens: int = 4096,
+    max_tokens: int = FALLBACK_OUTPUT_TOKENS,
 ) -> ChatOpenAI:
     def fresh_operation(request: httpx.Request) -> None:
         # One model request = one operation; the hook runs once per request.

@@ -143,6 +143,7 @@ function toast(text, opts = {}) {
 
 function setBusy(text) {
   const bar = document.getElementById("busy");
+  document.getElementById("watch-toggle").classList.toggle("live", Boolean(text));
   if (!text) { bar.hidden = true; return; }
   bar.hidden = false;
   bar.querySelector("span").textContent = text;
@@ -264,6 +265,8 @@ function renderHeader() {
   const tabs = document.getElementById("project-tabs");
   tabs.hidden = !(p && app.view !== "home");
   tabs.querySelector("[data-view=trace]").hidden = !devTrace();
+  document.getElementById("watch-toggle").hidden = !devTrace();
+  if (!devTrace() && watch.open) setWatch(false);
   const proposals = p ? p.proposals.length : 0;
   const unread = p ? p.notifications.length : 0;
   const cp = document.getElementById("count-proposals");
@@ -1333,6 +1336,161 @@ function renderTrace(el) {
   ].filter(Boolean));
 }
 
+// Live model requests: a drawer that rolls in from the right and follows the trace while it is open.
+
+const watch = { open: false, events: [], seq: 0, timer: null, follow: true, expanded: new Set() };
+
+function setWatch(open) {
+  watch.open = open;
+  remember("watch", open ? "open" : "closed");
+  document.body.classList.toggle("watching", open);
+  document.getElementById("watch").inert = !open;
+  document.getElementById("watch-toggle").setAttribute("aria-expanded", String(open));
+  clearInterval(watch.timer);
+  if (open) {
+    pollWatch();
+    watch.timer = setInterval(pollWatch, 800);
+  }
+}
+
+async function pollWatch() {
+  let data;
+  try { data = await api("GET", `/api/trace?since=${watch.seq}`); } catch { return; } // best effort, like progress
+  if (data.last_seq < watch.seq) watch.events = []; // the server restarted
+  watch.seq = data.last_seq;
+  if (!data.events.length && watch.events.length) return;
+  watch.events.push(...data.events);
+  watch.events = watch.events.slice(-1500);
+  renderWatch();
+}
+
+// Pairs each request with its reply and the tools that reply asked for; every other event is its own row.
+function watchItems() {
+  const items = [];
+  let last = null;
+  for (const e of watch.events) {
+    if (e.kind === "model_request") {
+      last = { id: e.seq, req: e, res: null, tools: [] };
+      items.push(last);
+    } else if ((e.kind === "model_response" || e.kind === "model_error") && last && !last.res && last.req.purpose === e.purpose) {
+      last.res = e;
+    } else if (e.kind === "tool_call" && last && last.res) {
+      last.tools.push(e);
+    } else {
+      items.push({ id: e.seq, event: e });
+    }
+  }
+  return items;
+}
+
+function callStatus(call) {
+  if (!call.res) return ["pending", "waiting…"];
+  if (call.res.kind === "model_error") return ["failed", "failed"];
+  if (call.res.errors && call.res.errors.length) return ["failed", "invalid"];
+  return ["", "ok"];
+}
+
+function seconds(from, to) {
+  return ((new Date(to) - new Date(from)) / 1000).toFixed(1) + "s";
+}
+
+function messageBlock(m) {
+  const calls = (m.tool_calls || []).map((c) => `→ ${c.name}(${JSON.stringify(c.args)})`).join("\n");
+  return h("div", { class: "msg-block " + m.type }, h("span", { class: "who" }, m.type),
+    m.content ? h("pre", {}, m.content) : null, calls ? h("pre", {}, calls) : null);
+}
+
+function renderCall(call) {
+  const { req, res } = call;
+  const [state, label] = callStatus(call);
+  const usage = res && res.usage;
+  const asked = res && res.tool_calls && res.tool_calls.length ? " → " + res.tool_calls.map((c) => c.name).join(", ") : "";
+  const messages = req.messages || [];
+  const recent = messages.slice(-6);
+  const earlier = messages.slice(0, -6);
+  const reply = !res ? [h("p", { class: "muted" }, "Waiting for the model…")]
+    : res.kind === "model_error" ? [h("pre", {}, res.error)]
+    : [
+      res.output ? h("pre", {}, JSON.stringify(res.output, null, 2)) : null,
+      res.content ? messageBlock({ type: "ai", content: res.content, tool_calls: res.tool_calls }) : null,
+      !res.content && res.tool_calls && res.tool_calls.length ? messageBlock({ type: "ai", content: "", tool_calls: res.tool_calls }) : null,
+      res.errors && res.errors.length ? h("pre", { class: "status error" }, res.errors.join("\n")) : null,
+      res.finish_reason ? h("p", { class: "muted small" }, `finish: ${res.finish_reason}`) : null,
+    ];
+  const details = h("details", { class: "call " + state, open: watch.expanded.has(call.id) },
+    h("summary", {},
+      h("span", { class: "call-status " + state }, label),
+      h("span", { class: "kind " + (req.role === "reviewer" ? "reviewer" : "") }, req.role),
+      h("strong", {}, req.purpose), res && res.attempt > 1 ? h("span", { class: "muted" }, `try ${res.attempt}`) : null,
+      asked ? h("span", { class: "muted" }, asked) : null,
+      req.scripted ? h("span", { class: "muted small" }, "scripted") : null,
+      h("span", { class: "call-meta" }, [
+        req.at.slice(11, 19),
+        res ? seconds(req.at, res.at) : null,
+        usage ? `${usage.input_tokens ?? "?"} in / ${usage.output_tokens ?? "?"} out` : null,
+      ].filter(Boolean).join(" · "))),
+    h("div", { class: "call-body" },
+      h("p", { class: "muted small" }, `Skills: ${(req.skills || []).join(", ") || "none"} · Tools offered: ${(req.tools_offered || []).join(", ") || "none"}`),
+      h("h4", {}, `Sent · ${plural(messages.length, "message")}`),
+      earlier.length ? h("details", { class: "inline-details" }, h("summary", {}, `${plural(earlier.length, "earlier message")}`), earlier.map(messageBlock)) : null,
+      recent.map(messageBlock),
+      h("h4", {}, "Reply"), reply,
+      call.tools.length ? [h("h4", {}, "Tools run"), call.tools.map((t) =>
+        h("details", { class: "tool-run" + (t.error ? " error" : "") },
+          h("summary", {}, `${t.tool}(${JSON.stringify(t.args)})${t.error ? " · error" : ""}`), h("pre", {}, t.result || "")))] : null));
+  details.addEventListener("toggle", () => {
+    if (details.open) watch.expanded.add(call.id); else watch.expanded.delete(call.id);
+  });
+  return details;
+}
+
+// The same detail the server terminal prints: the event's own fields, compacted.
+function watchEventLine(e) {
+  const extras = { ...e };
+  for (const key of ["seq", "at", "kind", "project_id", "messages", "scripted"]) delete extras[key];
+  const text = Object.keys(extras).length ? JSON.stringify(extras) : "";
+  return text.length > 220 ? text.slice(0, 219) + "…" : text;
+}
+
+function renderWatchEvent(e) {
+  const detail = { ...e };
+  delete detail.seq; delete detail.at; delete detail.kind;
+  const row = h("details", { class: "watch-event " + traceKind(e), open: watch.expanded.has(e.seq) },
+    h("summary", {}, h("span", { class: "call-meta" }, e.at.slice(11, 19)), " ",
+      h("span", { class: "kind " + traceKind(e) }, e.kind.replace(/_/g, " ")), " ", watchEventLine(e)),
+    h("pre", {}, JSON.stringify(detail, null, 2)));
+  row.addEventListener("toggle", () => {
+    if (row.open) watch.expanded.add(e.seq); else watch.expanded.delete(e.seq);
+  });
+  return row;
+}
+
+function renderWatch() {
+  const list = document.getElementById("watch-list");
+  const items = watchItems();
+  const calls = items.filter((i) => i.req);
+  const tokens = calls.reduce((sum, c) => sum + ((c.res && c.res.usage && c.res.usage.input_tokens) || 0) + ((c.res && c.res.usage && c.res.usage.output_tokens) || 0), 0);
+  document.getElementById("watch-summary").textContent = calls.length
+    ? `${plural(calls.length, "request")}${tokens ? ` · ${tokens.toLocaleString()} tokens` : ""}${calls.some((c) => !c.res) ? " · one in flight" : ""}`
+    : "Live: every model request, tool call and event, as the terminal prints them.";
+  const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+  list.replaceChildren(...(items.length ? items.slice(-400).map((i) => i.req ? renderCall(i) : renderWatchEvent(i.event))
+    : [h("p", { class: "muted" }, "Nothing yet. Start something in the app and every model request and event appears here as it happens.")]));
+  if (watch.follow && (nearBottom || !list.dataset.drawn)) list.scrollTop = list.scrollHeight;
+  list.dataset.drawn = "yes";
+}
+
+document.getElementById("watch-toggle").addEventListener("click", () => setWatch(!watch.open));
+document.getElementById("watch-close").addEventListener("click", () => setWatch(false));
+document.getElementById("watch-follow").addEventListener("change", (e) => { watch.follow = e.target.checked; renderWatch(); });
+document.getElementById("watch-clear").addEventListener("click", () => { watch.events = []; watch.expanded.clear(); renderWatch(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "`" || e.metaKey || e.ctrlKey || e.altKey || !devTrace()) return;
+  if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+  e.preventDefault();
+  setWatch(!watch.open);
+});
+
 // Start
 
 document.querySelectorAll("#project-tabs button").forEach((b) => b.addEventListener("click", () => select(b.dataset.view)));
@@ -1358,6 +1516,7 @@ window.addEventListener("hashchange", () => {
 (async function start() {
   app.projectId = remember("project");
   try { await refresh(); } catch (error) { toast(error.message, { kind: "error" }); return; }
+  if (devTrace() && remember("watch") === "open") setWatch(true);
   const saved = location.hash.slice(1) || remember("view") || "home";
   const target = LEGACY_VIEWS[saved] || saved;
   const area = target.split("/")[0];

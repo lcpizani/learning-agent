@@ -51,6 +51,23 @@
     <section id="view-trace" class="view"></section>
   </main>
 
+  <button id="watch-toggle" class="watch-toggle" type="button" aria-controls="watch" aria-expanded="false" hidden
+    title="Watch model requests live (press `)"><span class="watch-dot" aria-hidden="true"></span>Model</button>
+  <aside id="watch" class="watch" aria-label="Live model requests" inert>
+    <div class="watch-head">
+      <div>
+        <h2>Live trace</h2>
+        <p class="muted small" id="watch-summary">Live: every model request, tool call and event, as the terminal prints them.</p>
+      </div>
+      <button id="watch-close" class="toast-close" type="button" aria-label="Close">×</button>
+    </div>
+    <div class="watch-controls row">
+      <label class="small"><input type="checkbox" id="watch-follow" checked> Follow newest</label>
+      <button id="watch-clear" class="button small quiet" type="button">Clear</button>
+    </div>
+    <div id="watch-list" class="watch-list" aria-live="off"></div>
+  </aside>
+
   <div id="toasts" class="toasts" aria-live="polite"></div>
   <footer class="foot">Montserrat is used under the SIL Open Font License.</footer>
   <script src="/static/app.js" defer></script>

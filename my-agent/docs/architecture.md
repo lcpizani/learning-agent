@@ -550,6 +550,8 @@ The dashboard's **Trace** view filters by model, tools, review, rules and proble
 
 A plain JavaScript single page with no build step. Views: Home (project cards), Chat, Plan (modules, resources, calendar, add-your-own), Proposals (diffs, edit, dismiss with reason), Activity (updates, history, journal), Settings and Trace. While an action runs, `act()` polls `/api/trace` every 700 ms and turns tool and model events into progress steps ("Searching lectures and videos… (step 4)").
 
+The **Model** tab on the right edge (or the <kbd>`</kbd> key) rolls out a live drawer of model requests, available wherever the Trace view is. While open it polls `/api/trace` every 800 ms and pairs each `model_request` with its `model_response` or `model_error` and the `tool_call`s that reply asked for; every other event (review rounds, rule decisions, proposals, triggers…) appears as its own row in order, with the same fields the terminal prints. Each model entry shows role, purpose, status, duration and tokens, and expands to the messages sent, the structured output or text reply, validation errors and tool results. Its open state is remembered per browser.
+
 ## 17. Safety and guardrails
 
 - **Grounding:** agent items must come from the source cache; retracted papers are rejected; disambiguation pages are never cached.

@@ -106,14 +106,39 @@ def _json_in_text(text: str) -> Any:
         return None
 
 
-def _structured(model: BaseChatModel, schema: type[T]) -> Runnable:
-    """Offer the schema as a tool with tool_choice "auto" and parse the call here.
+_FORCING_REFUSED: set[int] = set()  # ids of models whose provider rejected tool_choice="required"
 
-    Forcing a named tool is refused by reasoning models such as Claude with thinking on,
-    so the model is asked, not forced. Some models answer with the JSON as text instead
-    of a tool call; that is accepted when it validates. Otherwise the usual one correction follows.
+
+def _refuses_forced_tool(error: Exception) -> bool:
+    """A provider's 400 about tool_choice, as Claude with thinking on returns for a forced tool."""
+    if getattr(error, "status_code", None) != 400:
+        return False
+    text = str(error).lower()
+    return "tool_choice" in text or "tool choice" in text or "tool use" in text
+
+
+def _structured(model: BaseChatModel, schema: type[T]) -> Runnable:
+    """Offer the schema as the only tool, force a call to it, and parse the call here.
+
+    With tool_choice "auto", models often answered in prose and spent the correction on a
+    format slip. "required" forces a call to the one offered tool. Reasoning models such as
+    Claude with thinking on refuse a forced tool; that refusal falls back to "auto" for the
+    rest of the process. Some models answer with the JSON as text instead of a tool call;
+    that is accepted when it validates. Otherwise the usual one correction follows.
     """
-    bound = model.bind_tools([schema], tool_choice="auto")
+    forced = model.bind_tools([schema], tool_choice="required")
+    asked = model.bind_tools([schema], tool_choice="auto")
+
+    def call(messages: list[BaseMessage]) -> AIMessage:
+        if id(model) in _FORCING_REFUSED:
+            return asked.invoke(messages)
+        try:
+            return forced.invoke(messages)
+        except Exception as error:
+            if not _refuses_forced_tool(error):
+                raise
+            _FORCING_REFUSED.add(id(model))
+            return asked.invoke(messages)
 
     def parse(message: AIMessage) -> dict[str, Any]:
         calls = [c for c in message.tool_calls if c["name"] == schema.__name__]
@@ -132,7 +157,7 @@ def _structured(model: BaseChatModel, schema: type[T]) -> Runnable:
         except ValidationError as error:
             return {"raw": message, "parsed": None, "parsing_error": error}
 
-    return bound | RunnableLambda(parse)
+    return RunnableLambda(call) | RunnableLambda(parse)
 
 
 def reply_details(message: Any) -> dict[str, Any]:

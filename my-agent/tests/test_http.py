@@ -305,3 +305,24 @@ def test_chat_context_shows_the_plan_not_accepted_yet(env):
     client.post("/api/chat", json={"project_id": project_id, "message": "What is the Bellman equation?"})
     chat = [e for e in service.trace.since(0) if e["kind"] == "model_request" and e["purpose"] == "chat"][-1]
     assert "Proposed plan, NOT accepted yet" in str(chat["messages"])
+
+
+def test_an_unexpected_crash_says_what_broke(env, monkeypatch):
+    client, service, _ = env
+    bare = TestClient(client.app, raise_server_exceptions=False)
+    monkeypatch.setattr(service, "state", lambda *_a, **_k: (_ for _ in ()).throw(KeyError("object")))
+    response = bare.get("/api/state")
+    assert response.status_code == 500
+    assert response.json()["error"] == "The server hit an unexpected error (KeyError: 'object')."
+    assert [e["path"] for e in service.trace.since(0, None) if e["kind"] == "server_error"] == ["/api/state"]
+
+
+def test_a_crash_never_shows_the_visitors_youtube_key(env, monkeypatch):
+    client, service, _ = env
+    bare = TestClient(client.app, raise_server_exceptions=False)
+    key = "AIzaSyA-abcdefghijklmnopqrstuvwxyz0123"
+    boom = RuntimeError("GET https://www.googleapis.com/youtube/v3/search?q=x&key=" + key + " failed")
+    monkeypatch.setattr(service, "state", lambda *_a, **_k: (_ for _ in ()).throw(boom))
+    response = bare.get("/api/state", headers={"X-YouTube-Key": key})
+    assert response.status_code == 500 and key not in response.text and "[redacted]" in response.text
+    assert all(key not in str(e) for e in service.trace.since(0, None))

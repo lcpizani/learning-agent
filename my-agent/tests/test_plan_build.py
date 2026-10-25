@@ -455,22 +455,45 @@ def test_revise_without_issues_twice_finalizes():
 
 
 def test_a_build_that_stopped_at_a_model_step_resumes_there():
-    data = script(**{"plan.review": [review("revise", FRINGE_ISSUE), review("pass")], "plan.revise": []})
+    data = script(**{"plan.draft": []})
     rt, model, scripted = runtime(data)
     project = new_project()
     with pytest.raises(AgentFailure):
         build(data, rt_model=(rt, model, scripted), project=project, thread_id="build-1")
     calls_before = len(model.received)
-    scripted.replies["plan.revise"] = [revision([{"issue_id": "i1", "action": "fixed", "reason": "Removed it."}])]
+    scripted.replies["plan.draft"] = copy.deepcopy(BASE["replies"]["plan.draft"])
     seq = rt.trace.last_seq
     result, _, _, toolbox = build(data, rt_model=(rt, model, scripted), project=project, thread_id="build-1", resume=True)
-    assert [e["step"] for e in rt.trace.since(seq) if e["kind"] == "plan_build_resumed"] == [["planner_revise"]]
-    # Only the failed step and what follows ran again: no searches, no draft, no first review.
-    assert purposes(model)[calls_before:] == ["plan.revise", "plan.review.read", "plan.review"]
-    assert toolbox.calls == []  # no tool call ran on resume
-    assert [(r["round"], r["verdict"]) for r in result["review_log"]] == [(1, "revise"), (2, "pass")]
-    assert BOOK not in json.dumps(result["content"])
+    assert [e["step"] for e in rt.trace.since(seq) if e["kind"] == "plan_build_resumed"] == [["draft"]]
+    # Only the failed step and what follows ran again: no searches.
+    assert purposes(model)[calls_before] == "plan.draft" and "plan.sources" not in purposes(model)[calls_before:]
+    assert toolbox.calls == [] or all(c.startswith("read_") for c in toolbox.calls)  # no search ran on resume
+    assert result["content"]
     assert rt.checkpointer.get_tuple({"configurable": {"thread_id": "build-1"}}) is None  # finished: steps deleted
+
+
+def test_a_failed_revision_keeps_the_validated_draft():
+    data = script(**{"plan.review": [review("revise", FRINGE_ISSUE)], "plan.revise": []})
+    result, rt, model, _ = build(data)
+    assert result["content"] and BOOK in json.dumps(result["content"])  # the reviewed draft, unrevised
+    [skip] = [e for e in rt.trace.since(0) if e["kind"] == "step_skipped"]
+    assert skip["purpose"] == "plan.revise" and skip["instead"] == "keeping the validated draft"
+
+
+def test_a_failed_review_keeps_the_validated_draft():
+    data = script(**{"plan.review": []})
+    result, rt, _, _ = build(data)
+    assert result["content"]
+    assert [e["purpose"] for e in rt.trace.since(0) if e["kind"] == "step_skipped"] == ["plan.review"]
+
+
+def test_failing_to_ask_for_more_sources_drafts_with_the_first_ones():
+    data = script(**{"plan.sources.more": []})
+    rt, model, scripted = runtime(data)
+    with pytest.raises(AgentFailure):  # the scripted draft cites reads that were skipped, so validation stops it later
+        build(data, rt_model=(rt, model, scripted))
+    assert purposes(model)[purposes(model).index("plan.sources.more") + 1] == "plan.draft"
+    assert [e["purpose"] for e in rt.trace.since(0) if e["kind"] == "step_skipped"] == ["plan.sources.more"]
 
 
 def test_a_finished_build_deletes_its_saved_steps():
@@ -513,3 +536,25 @@ def test_a_new_build_on_the_same_thread_starts_clean():
     assert len(first["review_log"]) == 2
     assert [(r["round"], r["verdict"]) for r in second["review_log"]] == [(1, "pass")]  # nothing carried over
     assert BOOK in json.dumps(second["content"])  # the second draft was never revised
+
+
+def test_a_plan_that_still_does_not_fit_after_its_fix_is_trimmed_to_fit():
+    def crowded(plan):
+        plan["modules"][0]["session_count"] = 20
+    data = script(**{"plan.draft": [{"structured": draft(crowded)}], "plan.fix": [{"structured": draft(crowded)}]})
+    result, rt, model, _ = build(data)
+    [trim] = [e for e in rt.trace.since(0) if e["kind"] == "sessions_trimmed"]
+    first = DraftPlan.model_validate(BASE["replies"]["plan.draft"][0]["structured"]).modules[0].id
+    assert list(trim["modules"]) == [first] and "and removed" in result["notes"]
+    assert result["content"]
+
+
+def test_cited_ids_missing_their_source_prefix_are_mapped_back():
+    def bare(plan):
+        for module in plan["modules"]:
+            for ref in module["resources"]:
+                ref["item_id"] = ref["item_id"].split(":", 1)[-1]
+    result, rt, _, _ = build(script(**{"plan.draft": [{"structured": draft(bare)}]}))
+    [repair] = [e for e in rt.trace.since(0) if e["kind"] == "ids_repaired"]
+    assert repair["mapped"] and all(":" in full for full in repair["mapped"].values())
+    assert result["content"] and "plan.fix" not in [e.get("purpose") for e in rt.trace.since(0)]

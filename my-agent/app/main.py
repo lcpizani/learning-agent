@@ -7,8 +7,10 @@ readiness never bootstraps, calls a model or reaches an external source.
 
 from __future__ import annotations
 
+import re
 import sys
 import threading
+import traceback
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -22,6 +24,7 @@ from app.service import LearningService, ServiceError
 from app.tools import youtube
 
 STATIC_DIR = APP_ROOT / "static"
+URL_KEY = re.compile(r"((?:key|token)=)[^&\s'\"]+", re.IGNORECASE)  # an API key in a URL, whoever's it is
 
 
 class RevalidatedStaticFiles(StaticFiles):
@@ -118,12 +121,36 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
         token = youtube.VISITOR_KEY.set(youtube.visitor_key(request.headers.get(youtube.KEY_HEADER)))
         try:
             return await call_next(request)
+        except Exception as error:
+            # Answered here, while the visitor's key is still known, so it can be redacted.
+            return unexpected_error(request, error)
         finally:
             youtube.VISITOR_KEY.reset(token)
 
     @app.exception_handler(ServiceError)
     def service_error(_request: Request, error: ServiceError) -> JSONResponse:
         return JSONResponse({"error": str(error)}, status_code=error.status)
+
+    @app.exception_handler(Exception)
+    def unexpected_error(request: Request, error: Exception) -> JSONResponse:
+        # Say what broke instead of a bare "Internal Server Error", with every credential removed.
+        try:
+            detail = redacted(f"{type(error).__name__}: {error}")[:500]  # redact first: a cut secret no longer matches
+        except Exception:
+            detail = type(error).__name__
+        try:
+            traceback.print_exception(error)
+            if app.state.service is not None:
+                app.state.service.trace.record("server_error", path=request.url.path, error=detail)
+        except Exception:
+            pass  # reporting must never replace the answer with a bare 500
+        return JSONResponse({"error": f"The server hit an unexpected error ({detail})."}, status_code=500)
+
+    def redacted(text: str) -> str:
+        for secret in (settings.token, settings.youtube_api_key, youtube.VISITOR_KEY.get()):
+            if secret:
+                text = text.replace(secret, "[redacted]")
+        return URL_KEY.sub(r"\1[redacted]", text)
 
     @app.exception_handler(ValidationError)
     def validation_error(_request: Request, error: ValidationError) -> JSONResponse:

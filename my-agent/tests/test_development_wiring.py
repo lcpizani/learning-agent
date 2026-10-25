@@ -106,3 +106,102 @@ def test_a_refused_forced_tool_falls_back_to_auto(tmp_path):
     assert service.budget.used == 1
     assert len(common._FORCING_REFUSED) == 1
     common._FORCING_REFUSED.clear()
+
+
+DECLINE = {"in_scope": False, "reason": "Politics", "message": "That's outside what I cover for now."}
+
+
+def scope_call(arguments):
+    return completion(finish="tool_calls", content=None,
+                      tool_calls=[{"id": "t1", "type": "function", "function": {"name": "ScopeDecision", "arguments": arguments}}])
+
+
+def run_scope(tmp_path, completions):
+    broker = FakeBroker(boot=boot_body(), completions=completions)
+    settings = load_settings({"WORKSHOP_DEVELOPMENT_URL": "https://gw.test/api/development",
+                              "WORKSHOP_DEVELOPMENT_TOKEN": "dev-token", "LOCAL_DATA_DIR": str(tmp_path)})
+    service = LearningService(settings, SqliteStore(tmp_path / "records.sqlite"),
+                              broker=BrokerClient(settings, transport=httpx.MockTransport(broker)))
+    result = TestClient(create_app(settings, service)).post("/api/projects", json={"message": "Teach me about the government of Iran"}).json()
+    return result, [json.loads(r.content) for r in broker.model_requests()]
+
+
+def test_prose_instead_of_a_tool_call_is_corrected_as_plain_json(tmp_path):
+    result, requests = run_scope(tmp_path, [completion(content="Welcome! Happy to be your guide."),
+                                            completion(content=json.dumps(DECLINE))])
+    assert result["declined"] is True
+    assert "tools" in requests[0] and "tools" not in requests[1]
+    assert "JSON Schema" in requests[1]["messages"][0]["content"]
+    assert "Welcome!" not in json.dumps(requests[1]["messages"])  # a garbled reply is not quoted back
+
+
+def test_a_tool_call_with_leaked_model_markup_is_corrected_as_plain_json(tmp_path):
+    # The shape a model produced in the hosted app: its own <|"|> quote markup inside the arguments.
+    leaked = json.dumps({"in_scope": False, "reason": 'Politics<|"|>', "message": 'note:<|"|>outside'})
+    result, requests = run_scope(tmp_path, [scope_call(leaked), completion(content=json.dumps(DECLINE))])
+    assert result["declined"] is True and result["message"] == DECLINE["message"]
+    assert "tools" not in requests[1]
+
+
+def test_leaked_quote_markup_in_text_still_parses(tmp_path):
+    text = '{<|"|>in_scope<|"|>: false, <|"|>reason<|"|>: <|"|>Politics<|"|>, <|"|>message<|"|>: <|"|>No.<|"|>}'
+    result, _ = run_scope(tmp_path, [completion(content=text)])
+    assert result["declined"] is True and result["message"] == "No."
+
+
+def test_a_call_that_does_not_match_the_schema_is_corrected_as_plain_json(tmp_path):
+    # What DeepSeek sent: values wrapped in an extra pair of quotes, then mangled keys on the retry.
+    quoted = json.dumps({**DECLINE, "in_scope": '"false"'})
+    result, requests = run_scope(tmp_path, [scope_call(quoted), completion(content=json.dumps(DECLINE))])
+    assert result["declined"] is True
+    assert "tools" not in requests[1]
+
+
+def test_a_reply_that_fails_the_callers_own_checks_is_corrected_as_a_tool_call():
+    from app.graphs.common import call_structured
+    from app.schemas import ScopeDecision
+    from tests.graph_helpers import runtime
+    first, second = {**DECLINE, "message": "Too short"}, DECLINE
+    rt, model, _ = runtime({"scenario": "checks", "replies": {"x": [{"structured": first}, {"structured": second}]}})
+    result = call_structured(rt, project_id="p", role="planner", purpose="x", skills=[], context="", messages=[],
+                             schema=ScopeDecision, validate=lambda d: ["Say more."] if d.message == "Too short" else [])
+    assert result.message == DECLINE["message"]
+    assert [e.get("mode") for e in rt.trace.since(0) if e["kind"] == "model_response"] == ["tool", "tool"]
+
+
+def test_a_route_without_forced_tool_choice_falls_back_to_auto(tmp_path):
+    from app.graphs import common
+    common._FORCING_REFUSED.clear()
+    # What OpenRouter returned for Claude Haiku through the gateway.
+    refusal = httpx.Response(404, json={"error": {"code": "UPSTREAM_UNCERTAIN", "message":
+        "OpenRouter rejected the request (HTTP 404): No endpoints found that support the provided 'tool_choice' value."}})
+    result, requests = run_scope(tmp_path, [refusal, scope_call(json.dumps(DECLINE))])
+    assert result["declined"] is True
+    assert [r["tool_choice"] for r in requests] == ["required", "auto"]
+    common._FORCING_REFUSED.clear()
+
+
+def test_elm_pipe_operator_is_not_mistaken_for_leaked_tokens(tmp_path):
+    elm = {**DECLINE, "message": "In Elm, f <| x applies f to x."}
+    result, requests = run_scope(tmp_path, [scope_call(json.dumps(elm))])
+    assert result["message"] == elm["message"] and len(requests) == 1
+
+
+def test_text_json_is_found_among_braces_reasoning_and_trailing_notes():
+    from app.graphs.common import _json_in_text, _text_of
+    body = json.dumps(DECLINE)
+    assert _json_in_text("Thinking: the {schema} needs fields.\n" + body) == DECLINE
+    assert _json_in_text(body + "\nNote: I used {braces}.") == DECLINE
+    assert _json_in_text("<think>maybe {\"in_scope\": true}</think>" + body) == DECLINE
+    assert _text_of([{"type": "reasoning", "text": "{}"}, {"type": "text", "text": body}]) == body
+
+
+def test_a_route_without_any_tools_gets_the_same_request_as_plain_json(tmp_path):
+    from app.graphs import common
+    common._FORCING_REFUSED.clear(); common._NO_TOOLS.clear()
+    no_tools = lambda: httpx.Response(404, json={"error": {"message": "No endpoints found that support tool use."}})
+    result, requests = run_scope(tmp_path, [no_tools(), no_tools(), completion(content=json.dumps(DECLINE))])
+    assert result["declined"] is True
+    assert ["tools" in r for r in requests] == [True, True, False]
+    assert len(common._NO_TOOLS) == 1
+    common._FORCING_REFUSED.clear(); common._NO_TOOLS.clear()

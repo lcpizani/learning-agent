@@ -47,7 +47,7 @@ from typing import Any, TypedDict, get_args
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END, START, StateGraph
 
-from app.domain.validate import schedule_draft, validate_draft
+from app.domain.validate import repair_ids, schedule_draft, trim_to_fit, validate_draft
 from app.graphs.common import AgentFailure, Runtime, call_structured, run_tools
 from app.schemas import (
     DraftPlan, PlannerRevision, Profile, ReviewResult, ReviewRound, SourceItem, SourceRequest, SourceRequests, SourceTool,
@@ -303,6 +303,10 @@ def build_plan_graph(rt: Runtime, toolbox: ToolBox, checkpointer: Any = None):
                 "failed_sources": sorted(toolbox.failed_sources), "draft": None, "errors": [], "fixed": False,
                 "round": 0, "review_log": [], "last_review": None, "final": False, "content": None, "notes": ""}
 
+    def skipped(state: PlanBuildState, purpose: str, error: AgentFailure, instead: str) -> None:
+        rt.trace.record("step_skipped", project_id=state["project_id"], purpose=purpose, error=str(error)[:1000],
+                        instead=instead)
+
     def more_sources(state: PlanBuildState) -> dict:
         done = state["source_requests"]
         calls_left = MAX_SOURCE_CALLS - len(done)
@@ -315,10 +319,14 @@ def build_plan_graph(rt: Runtime, toolbox: ToolBox, checkpointer: Any = None):
             "results, add one broader search. Return no requests when you have enough for every module. "
             f"At most {calls_left} requests."
         ))
-        batch = call_structured(
-            rt, project_id=state["project_id"], role="planner", purpose="plan.sources.more",
-            skills=planner_skills(state), context=_planner_context(rt, state), messages=[ask], schema=SourceRequests,
-        )
+        try:
+            batch = call_structured(
+                rt, project_id=state["project_id"], role="planner", purpose="plan.sources.more",
+                skills=planner_skills(state), context=_planner_context(rt, state), messages=[ask], schema=SourceRequests,
+            )
+        except AgentFailure as error:
+            skipped(state, "plan.sources.more", error, "drafting with the sources from the first searches")
+            return {}
         if not batch.requests:
             return {}
         ran, ids, problems, details = run_batch(state["project_id"], batch.requests, calls_left=calls_left,
@@ -354,14 +362,30 @@ def build_plan_graph(rt: Runtime, toolbox: ToolBox, checkpointer: Any = None):
         return [f"The plan cites no video. Videos are required: add at least one to a foundation module. Found: {found}."]
 
     def validate(state: PlanBuildState) -> dict:
-        draft_plan = DraftPlan.model_validate(state["draft"])
+        draft_plan, mapped = repair_ids(DraftPlan.model_validate(state["draft"]), toolbox.cache)
+        repaired = {"draft": draft_plan.model_dump(mode="json")} if mapped else {}
+        if mapped:
+            rt.trace.record("ids_repaired", project_id=state["project_id"], mapped=mapped)
         errors = validate_draft(draft_plan, profile_of(state), toolbox.cache) + video_errors(draft_plan)
+        if errors and state.get("fixed"):
+            # Last chance: if shorter or fewer sessions make the whole plan pass, use that rather than lose the plan.
+            trimmed, cut = trim_to_fit(draft_plan, profile_of(state))
+            if (trimmed is not None and trimmed != draft_plan
+                    and not validate_draft(trimmed, profile_of(state), toolbox.cache) + video_errors(trimmed)):
+                counts = {i: cut.count(i) for i in dict.fromkeys(cut)}
+                rt.trace.record("sessions_trimmed", project_id=state["project_id"], modules=counts, errors=errors)
+                note = "To fit your schedule I shortened sessions to at most {} minutes".format(
+                    profile_of(state).session_minutes) + (
+                    " and removed " + ", ".join(f"{n} session{'s' * (n > 1)} from {i}" for i, n in counts.items())
+                    if counts else "") + "."
+                return {"errors": [], "draft": trimmed.model_dump(mode="json"),
+                        "notes": " ".join(filter(None, [state.get("notes", ""), note]))}
         if errors:
             rt.trace.record("validation_failure", project_id=state["project_id"], role="planner",
                             purpose="plan.validate", errors=errors, fixed_before=state.get("fixed", False))
         else:
             rt.trace.record("validation_passed", project_id=state["project_id"], purpose="plan.validate")
-        return {"errors": errors}
+        return {"errors": errors, **repaired}
 
     def after_validate(state: PlanBuildState) -> str:
         if state["errors"]:
@@ -390,6 +414,14 @@ def build_plan_graph(rt: Runtime, toolbox: ToolBox, checkpointer: Any = None):
         raise AgentFailure("The plan still had problems after one fix: " + "; ".join(state["errors"]))
 
     def review(state: PlanBuildState) -> dict:
+        # The draft passed validation before review, so a failed review keeps it rather than losing the plan.
+        try:
+            return reviewed(state)
+        except AgentFailure as error:
+            skipped(state, "plan.review", error, "keeping the validated draft")
+            return {"round": state.get("round", 0) + 1, "last_review": {"verdict": "pass", "issues": []}}
+
+    def reviewed(state: PlanBuildState) -> dict:
         profile = profile_of(state)
         draft_plan = DraftPlan.model_validate(state["draft"])
         cited = sorted({r.item_id for m in draft_plan.modules for r in m.resources})
@@ -466,11 +498,16 @@ def build_plan_graph(rt: Runtime, toolbox: ToolBox, checkpointer: Any = None):
             "\n\nIssues:\n" + json.dumps(issues, ensure_ascii=False) +
             "\n\nYour current draft:\n" + json.dumps(state["draft"], ensure_ascii=False)
         ))
-        revision = call_structured(
-            rt, project_id=state["project_id"], role="planner", purpose="plan.revise", skills=planner_skills(state),
-            context=_planner_context(rt, state), messages=[HumanMessage(content=sources_report(state)), ask],
-            schema=PlannerRevision, validate=check,
-        )
+        try:
+            revision = call_structured(
+                rt, project_id=state["project_id"], role="planner", purpose="plan.revise", skills=planner_skills(state),
+                context=_planner_context(rt, state), messages=[HumanMessage(content=sources_report(state)), ask],
+                schema=PlannerRevision, validate=check,
+            )
+        except AgentFailure as error:
+            # The current draft passed validation; keep it as final rather than losing the plan.
+            skipped(state, "plan.revise", error, "keeping the validated draft")
+            return {"final": True, "fixed": False}
         revised = merged_draft["draft"]
         log = [dict(entry) for entry in state["review_log"]]
         log[-1]["planner_responses"] = [r.model_dump() for r in revision.responses]

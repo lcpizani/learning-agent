@@ -8,6 +8,7 @@ app/domain/ applies them.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -75,7 +76,7 @@ def _invoke(rt: Runtime, runnable, messages: list[BaseMessage], *, project_id: s
     try:
         with script_purpose(purpose):
             return runnable.invoke(messages)
-    except BudgetExhausted:
+    except (BudgetExhausted, ToolsUnsupported):
         raise
     except ScriptError as error:
         raise AgentFailure(f"Scripted fixture: {error}") from error
@@ -95,23 +96,70 @@ def _model_for(rt: Runtime, project_id: str) -> BaseChatModel:
         raise AgentFailure(str(error)) from error
 
 
+# Some models leak their own tool-call tokens into what they send, such as <|"|> for a quote. A bare "<|" is
+# legitimate text (Elm and F# use it as an operator), so only the closed token shape counts.
+LEAKED_TOKEN = re.compile(r"<\|[^|\s<>]{0,16}\|>")
+THINKING = re.compile(r"<think>.*?</think>", re.DOTALL)
+
+
+def _leaked(candidate: Any) -> bool:
+    return bool(LEAKED_TOKEN.search(json.dumps(candidate, ensure_ascii=False)))
+
+
+def _text_of(content: Any) -> str:
+    """A reply's text: a plain string, or the text blocks of a list of content blocks (reasoning left out)."""
+    if isinstance(content, list):
+        return "".join(b.get("text", "") if isinstance(b, dict) and b.get("type") == "text" else
+                       (b if isinstance(b, str) else "") for b in content)
+    return str(content or "")
+
+
+def _json_objects(text: str) -> list[Any]:
+    """Every JSON object in a plain-text reply, in order, with or without a ``` fence or prose around it."""
+    text = THINKING.sub("", text).replace('<|"|>', '"')
+    decoder, found, start = json.JSONDecoder(), [], text.find("{")
+    while start != -1:
+        try:
+            value, end = decoder.raw_decode(text, start)
+        except ValueError:
+            start = text.find("{", start + 1)
+            continue
+        if isinstance(value, dict):
+            found.append(value)
+        start = text.find("{", end)
+    return found
+
+
 def _json_in_text(text: str) -> Any:
-    """The JSON object in a plain-text reply, with or without a ``` fence; None if there is none."""
-    start, end = text.find("{"), text.rfind("}")
-    if start == -1 or end <= start:
-        return None
-    try:
-        return json.loads(text[start:end + 1])
-    except ValueError:
-        return None
+    """The first JSON object in a plain-text reply; None if there is none."""
+    objects = _json_objects(text)
+    return objects[0] if objects else None
 
 
+def _from_text(message: AIMessage, schema: type[T]) -> dict[str, Any]:
+    """The schema from a text reply: the first object that validates, else the first object's errors."""
+    objects = _json_objects(_text_of(message.content))
+    if not objects:
+        return {"raw": message, "parsed": None, "parsing_error": None, "garbled": True}
+    results = [_validated(message, schema, o) for o in objects if not _leaked(o)]
+    if not results:
+        return {"raw": message, "parsed": None, "garbled": True,
+                "parsing_error": f"the {schema.__name__} JSON contained tool-call tokens such as <|...|>"}
+    return next((r for r in results if r["parsed"] is not None), results[0])
+
+
+class ToolsUnsupported(RuntimeError):
+    """The model's route takes no tools at all; the request is asked again as plain JSON text."""
+
+
+_NO_TOOLS: set[int] = set()  # ids of models whose route rejected tools even with tool_choice "auto"
 _FORCING_REFUSED: set[int] = set()  # ids of models whose provider rejected tool_choice="required"
 
 
 def _refuses_forced_tool(error: Exception) -> bool:
-    """A provider's 400 about tool_choice, as Claude with thinking on returns for a forced tool."""
-    if getattr(error, "status_code", None) != 400:
+    """A provider refusing tool_choice: a 400 from Claude with thinking on, or a 404 when no route supports it."""
+    # OpenRouter answers 404 when no endpoint for the model supports a forced tool_choice.
+    if getattr(error, "status_code", None) not in (400, 404):
         return False
     text = str(error).lower()
     return "tool_choice" in text or "tool choice" in text or "tool use" in text
@@ -130,15 +178,20 @@ def _structured(model: BaseChatModel, schema: type[T]) -> Runnable:
     asked = model.bind_tools([schema], tool_choice="auto")
 
     def call(messages: list[BaseMessage]) -> AIMessage:
-        if id(model) in _FORCING_REFUSED:
-            return asked.invoke(messages)
+        if id(model) not in _FORCING_REFUSED:
+            try:
+                return forced.invoke(messages)
+            except Exception as error:
+                if not _refuses_forced_tool(error):
+                    raise
+                _FORCING_REFUSED.add(id(model))
         try:
-            return forced.invoke(messages)
+            return asked.invoke(messages)
         except Exception as error:
             if not _refuses_forced_tool(error):
                 raise
-            _FORCING_REFUSED.add(id(model))
-            return asked.invoke(messages)
+            _NO_TOOLS.add(id(model))  # no tools at all: plain JSON text from now on
+            raise ToolsUnsupported(str(error)) from error
 
     def parse(message: AIMessage) -> dict[str, Any]:
         calls = [c for c in message.tool_calls if c["name"] == schema.__name__]
@@ -146,18 +199,36 @@ def _structured(model: BaseChatModel, schema: type[T]) -> Runnable:
         if calls:
             candidate = calls[0]["args"]
         elif broken:
-            return {"raw": message, "parsed": None,
+            return {"raw": message, "parsed": None, "garbled": True,
                     "parsing_error": f"the {schema.__name__} arguments were not valid JSON ({broken[0].get('error') or 'unreadable'})"}
         else:
-            candidate = _json_in_text(str(message.content))
-            if candidate is None:
-                return {"raw": message, "parsed": None, "parsing_error": None}
-        try:
-            return {"raw": message, "parsed": schema.model_validate(candidate), "parsing_error": None}
-        except ValidationError as error:
-            return {"raw": message, "parsed": None, "parsing_error": error}
+            return _from_text(message, schema)
+        # The model's own tokens in the arguments mean its tool call broke, not that it got a field wrong.
+        if _leaked(candidate):
+            return {"raw": message, "parsed": None, "garbled": True,
+                    "parsing_error": f"the {schema.__name__} arguments contained tool-call tokens such as <|\"|>"}
+        return _validated(message, schema, candidate)
 
     return RunnableLambda(call) | RunnableLambda(parse)
+
+
+def _validated(message: AIMessage, schema: type[T], candidate: Any) -> dict[str, Any]:
+    try:
+        return {"raw": message, "parsed": schema.model_validate(candidate), "parsing_error": None}
+    except ValidationError as error:
+        return {"raw": message, "parsed": None, "parsing_error": error}
+
+
+def _as_text_json(model: BaseChatModel, schema: type[T]) -> Runnable:
+    """Ask for the schema as one JSON object in plain text, with no tools: a path every chat model can take."""
+
+    return model | RunnableLambda(lambda message: _from_text(message, schema))
+
+
+def _text_json_instruction(schema: type[T]) -> str:
+    schema_text = json.dumps(schema.model_json_schema(), ensure_ascii=False, separators=(",", ":"))
+    return (f"Reply with only the {schema.__name__} as one JSON object: no other text and no tool call. "
+            f"It must match this JSON Schema:\n{schema_text}")
 
 
 def reply_details(message: Any) -> dict[str, Any]:
@@ -185,39 +256,65 @@ def call_structured(
     schema: type[T],
     validate: Callable[[T], list[str]] | None = None,
 ) -> T:
-    """One structured output. On invalid output the model gets exactly one corrective request quoting the errors."""
+    """One structured output. On invalid output the model gets exactly one corrective request quoting the errors.
+
+    The first request asks for a tool call. If the reply did not match the schema at all (prose instead of a call,
+    arguments that are not JSON or do not fit the schema, the model's own tokens in them), the correction asks for
+    plain JSON text instead, since asking the same way again tends to fail the same way. A reply that matches the
+    schema but breaks the caller's own checks (validate) is corrected as a tool call.
+    """
     model = _model_for(rt, project_id)
-    runnable = _structured(model, schema)
-    conversation = [system_message(skills, f"{context}\n\nAnswer by calling the {schema.__name__} tool."), *messages]
+    as_tool, as_text = _structured(model, schema), _as_text_json(model, schema)
+    mode = "text" if id(model) in _NO_TOOLS else "tool"
+    conversation = [*messages]
+
+    def ask(mode: str) -> dict[str, Any]:
+        instruction = (f"Answer by calling the {schema.__name__} tool." if mode == "tool"
+                       else _text_json_instruction(schema))
+        request = [system_message(skills, f"{context}\n\n{instruction}"), *conversation]
+        _record_request(rt, project_id, role, purpose, skills, request, [schema.__name__] if mode == "tool" else [])
+        return _invoke(rt, as_tool if mode == "tool" else as_text, request, project_id=project_id, purpose=purpose)
+
     for attempt in (1, 2):
-        _record_request(rt, project_id, role, purpose, skills, conversation, [schema.__name__])
-        result = _invoke(rt, runnable, conversation, project_id=project_id, purpose=purpose)
+        try:
+            result = ask(mode)
+        except ToolsUnsupported as error:
+            # The route takes no tools at all: the same request as plain JSON text, not a correction.
+            rt.trace.record("tools_unsupported", project_id=project_id, purpose=purpose, error=str(error)[:500])
+            mode = "text"
+            result = ask(mode)
         parsed, raw = result.get("parsed"), result.get("raw")
         if result.get("parsing_error") is not None:
             errors = [f"The output did not match {schema.__name__}: {result['parsing_error']}"]
         elif parsed is None:
-            said = "plain text" if str(getattr(raw, "content", "")).strip() else "empty"
-            errors = [f"No {schema.__name__} was returned: the reply was {said}. Do not answer in text; "
-                      f"call the {schema.__name__} tool, putting your message to the learner in its fields."]
+            said = "plain text" if _text_of(getattr(raw, "content", "")).strip() else "empty"
+            errors = [f"No {schema.__name__} was returned: the reply was {said}."]
         else:
             errors = validate(parsed) if validate else []
         rt.trace.record(
-            "model_response", project_id=project_id, role=role, purpose=purpose, attempt=attempt,
+            "model_response", project_id=project_id, role=role, purpose=purpose, attempt=attempt, mode=mode,
             output=parsed.model_dump(mode="json") if parsed is not None else None,
-            content=str(getattr(raw, "content", ""))[:MESSAGE_PREVIEW] if parsed is None else None,
+            content=_text_of(getattr(raw, "content", ""))[:MESSAGE_PREVIEW] if parsed is None else None,
             errors=errors, scripted=rt.scripted, **reply_details(raw),
         )
         if not errors:
             return parsed
-        rt.trace.record("validation_failure", project_id=project_id, role=role, purpose=purpose, attempt=attempt, errors=errors)
+        rt.trace.record("validation_failure", project_id=project_id, role=role, purpose=purpose, attempt=attempt,
+                        errors=errors, garbled=bool(result.get("garbled")))
         if attempt == 2:
             raise AgentFailure(f"{role.title()} output for {purpose} was still invalid after one correction: " + "; ".join(errors))
-        previous = json.dumps(parsed.model_dump(mode="json")) if parsed is not None else str(getattr(raw, "content", ""))
-        conversation = [
-            *conversation,
-            AIMessage(content=previous[:4000]),
-            HumanMessage(content="Your output was invalid:\n- " + "\n- ".join(errors) + f"\nReturn a corrected {schema.__name__}."),
-        ]
+        if result.get("garbled") or result.get("parsing_error") is not None:
+            # The reply did not even match the format, so the tool call itself broke (quoted values, mangled
+            # keys, leaked tokens): ask for plain JSON text, without quoting the broken reply back.
+            mode = "text"
+            conversation = [*conversation, HumanMessage(content="Your last reply could not be read:\n- " + "\n- ".join(errors)[:2000])]
+        else:
+            previous = json.dumps(parsed.model_dump(mode="json")) if parsed is not None else _text_of(getattr(raw, "content", ""))
+            conversation = [
+                *conversation,
+                AIMessage(content=previous[:4000]),
+                HumanMessage(content="Your output was invalid:\n- " + "\n- ".join(errors) + f"\nReturn a corrected {schema.__name__}."),
+            ]
     raise AssertionError("unreachable")
 
 

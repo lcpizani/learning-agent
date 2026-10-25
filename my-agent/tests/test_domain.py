@@ -113,7 +113,8 @@ def test_prerequisite_cycle_and_order_are_rejected():
 def test_plan_that_does_not_fit_the_timeframe_is_rejected():
     big = draft()
     big.modules[2].session_count = 20
-    assert any("do not fit" in e for e in validate_draft(big, profile(), cache()))
+    [error] = [e for e in validate_draft(big, profile(), cache()) if "do not fit" in e]
+    assert "there is room for" in error and "remove at least" in error  # the model is told how many fit
 
 
 def test_weekly_load_is_checked():

@@ -147,6 +147,53 @@ def validate_change(after: PlanContent, profile: Profile, cache: Cache) -> list[
     return validate_content(after, profile, cache, check_days=False)
 
 
+def repair_ids(draft: DraftPlan, cache: Cache) -> tuple[DraftPlan, dict[str, str]]:
+    """Cited ids missing their source prefix ("h0e2HAPTGF4" for "youtube:h0e2HAPTGF4"), mapped back when exactly
+    one item the tools returned matches. Returns the draft and what was mapped."""
+    by_bare: dict[str, list[str]] = defaultdict(list)
+    for item_id in cache:
+        by_bare[item_id.split(":", 1)[-1]].append(item_id)
+    fixed, mapped = draft.model_copy(deep=True), {}
+    for module in fixed.modules:
+        for ref in module.resources:
+            matches = by_bare.get(ref.item_id, []) if ref.item_id not in cache else []
+            if len(matches) == 1:
+                mapped[ref.item_id] = ref.item_id = matches[0]
+    return fixed, mapped
+
+
+def trim_to_fit(draft: DraftPlan, profile: Profile) -> tuple[DraftPlan | None, list[str]]:
+    """Sessions no longer than the learner's, then fewer sessions until the draft fits the schedule: one at a time
+    from the module with the most, each module keeping at least one. Returns the trimmed draft (None if even that
+    does not fit) and the module ids trimmed."""
+    trimmed, cut = draft.model_copy(deep=True), []
+    for module in trimmed.modules:  # no session can be longer than the learner's
+        module.session_minutes = min(module.session_minutes, profile.session_minutes)
+    while True:
+        try:
+            schedule_draft(trimmed, profile)
+            return trimmed, cut
+        except ChangeError:
+            open_modules = [m for m in trimmed.modules if not m.known and m.session_count > 1]
+            if not open_modules:
+                return None, cut
+            module = max(open_modules, key=lambda m: m.session_count)
+            module.session_count -= 1
+            cut.append(module.id)
+
+
+def session_room(profile: Profile, end: date, minutes: int) -> int:
+    """How many sessions of this length fit between the start and end, within the weekly load."""
+    limit = profile.weekly_hours * 60
+    week_minutes: dict[date, int] = defaultdict(int)
+    room = 0
+    for day in session_dates(profile, profile.start_date, end):
+        if week_minutes[week_start(day)] + minutes <= limit:
+            week_minutes[week_start(day)] += minutes
+            room += 1
+    return room
+
+
 def schedule_draft(draft: DraftPlan, profile: Profile) -> PlanContent:
     """Place each module's sessions on session days, in order, within the weekly load."""
     content = PlanContent(timeframe_weeks=profile.timeframe_weeks)
@@ -161,10 +208,14 @@ def schedule_draft(draft: DraftPlan, profile: Profile) -> PlanContent:
             if week_minutes[week_start(day)] + minutes <= limit:
                 week_minutes[week_start(day)] += minutes
                 return day
+        longest = max((m.session_minutes for m in draft.modules if not m.known), default=minutes)
+        room = session_room(profile, end, longest)
         raise ChangeError(
             f"The plan's {needed} sessions do not fit in {profile.timeframe_weeks} weeks on "
             f"{', '.join(profile.session_days)} at {profile.weekly_hours:g} hours a week. "
-            "Use fewer or shorter sessions."
+            + (f"At {longest} minutes a session there is room for {room} sessions in all, so remove at least "
+               f"{needed - room} (lower session_count) or shorten sessions." if needed > room else
+               "Sessions of different lengths leave gaps; give the modules the same, shorter session_minutes.")
         )
 
     for order, draft_module in enumerate(draft.modules, start=1):

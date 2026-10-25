@@ -225,6 +225,10 @@ class ScriptedChatModel(BaseChatModel):
         self._calls += 1
         offered = [t["function"]["name"] for t in kwargs.get("tools") or []]
         tool_calls = []
+        if "structured" in reply and not offered:
+            # Asked for plain JSON text (the fallback after a broken tool call): the same output, as text.
+            reply = {key: value for key, value in reply.items() if key != "structured"} | {
+                "content": json.dumps(reply["structured"])}
         if "structured" in reply:
             forced = kwargs.get("tool_choice")
             tool_name = _forced_name(forced) or (offered[0] if len(offered) == 1 else None)

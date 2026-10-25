@@ -17,8 +17,7 @@
     "models": [
       "deepseek/deepseek-v4.1-flash",
       "openai/gpt-6-luna",
-      "z-ai/glm-5.3-flash",
-      "anthropic/claude-haiku-5.5"
+      "z-ai/glm-5.3-flash"
     ],
     "defaultModel": "deepseek/deepseek-v4.1-flash",
     "defaultProfile": "deepseek-auto",

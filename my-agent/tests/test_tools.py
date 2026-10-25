@@ -330,3 +330,44 @@ def test_clickbait_titles():
         assert "clickbait" in assess_video(title=title, trusted=False, published=None, today=today)["why"], title
     assert "clickbait" not in assess_video(title="Why 4-4-2 died: a tactical history", trusted=False,
                                            published=None, today=today)["why"]
+
+
+def test_a_visitor_key_turns_video_tools_on_for_that_request_only():
+    from app.tools import youtube
+
+    b = development_box({})
+    token = youtube.VISITOR_KEY.set("visitor-key")
+    try:
+        assert b.available("search_videos") and b.youtube_key == "visitor-key"
+        assert [t.name for t in b.planner_tools()] == list(PLANNER_TOOLS)
+    finally:
+        youtube.VISITOR_KEY.reset(token)
+    assert not b.available("search_videos") and b.youtube_key == ""
+    keyed = development_box({"YOUTUBE_API_KEY": "server-key"})
+    token = youtube.VISITOR_KEY.set("visitor-key")
+    try:
+        assert keyed.youtube_key == "visitor-key"  # the visitor's own key wins over the server's
+    finally:
+        youtube.VISITOR_KEY.reset(token)
+
+
+def test_visitor_key_header_must_look_like_a_key():
+    from app.tools.youtube import visitor_key
+
+    assert visitor_key(" AIzaSyA-abcdefghijklmnopqrstuvwxyz0123 ") == "AIzaSyA-abcdefghijklmnopqrstuvwxyz0123"
+    assert visitor_key(None) == visitor_key("") == visitor_key("short") == visitor_key("has spaces in it but long enough") == ""
+
+
+@pytest.mark.parametrize("status, expected", [(200, None), (400, "didn't accept"), (403, "refused"), (500, "HTTP 500")])
+def test_check_key_explains_what_youtube_said(status, expected):
+    from app.tools.youtube import check_key
+
+    seen = []
+
+    def handler(request):
+        seen.append(request.url.params.get("key"))
+        return httpx.Response(status, json={})
+
+    problem = check_key(httpx.Client(transport=httpx.MockTransport(handler)), "the-key")
+    assert seen == ["the-key"]
+    assert problem is None if expected is None else expected in problem

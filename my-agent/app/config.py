@@ -48,7 +48,7 @@ class Settings:
 
     @property
     def videos_enabled(self) -> bool:
-        """Video tools need a YouTube key; the scripted fixture replays recordings instead."""
+        """The server's own YouTube key, or the scripted fixture's recordings. A visitor can also bring a key per request."""
         return bool(self.youtube_api_key) or self.scripted
 
     @property
@@ -126,5 +126,6 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         base_url=base_url.rstrip("/") if base_url else None,
         token=token or None,
         run_id=run_id or None,
-        youtube_api_key=_value(env, "YOUTUBE_API_KEY"),
+        # The portal's Connections form sets APP_SECRET_YOUTUBE_API_KEY in the hosted app; .env sets YOUTUBE_API_KEY locally.
+        youtube_api_key=_value(env, "APP_SECRET_YOUTUBE_API_KEY") or _value(env, "YOUTUBE_API_KEY"),
     )

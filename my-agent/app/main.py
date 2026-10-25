@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.config import APP_ROOT, ConfigError, Mode, Settings, load_settings
 from app.service import LearningService, ServiceError
+from app.tools import youtube
 
 STATIC_DIR = APP_ROOT / "static"
 
@@ -111,6 +112,15 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
                 app.state.service = build_service(settings)
             return app.state.service
 
+    @app.middleware("http")
+    async def visitor_youtube_key(request: Request, call_next):
+        # The visitor's key lives in their browser and comes with each request; it is used for that request only.
+        token = youtube.VISITOR_KEY.set(youtube.visitor_key(request.headers.get(youtube.KEY_HEADER)))
+        try:
+            return await call_next(request)
+        finally:
+            youtube.VISITOR_KEY.reset(token)
+
     @app.exception_handler(ServiceError)
     def service_error(_request: Request, error: ServiceError) -> JSONResponse:
         return JSONResponse({"error": str(error)}, status_code=error.status)
@@ -191,6 +201,20 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
     @app.put("/api/settings")
     def put_settings(body: dict[str, Any]) -> dict:
         return svc().put_settings(body)
+
+    @app.post("/api/videos/check")
+    def check_video_key() -> dict:
+        """Check the visitor's key with one cheap YouTube request; it needs no service, so no model is called."""
+        key = youtube.VISITOR_KEY.get()
+        if not key:
+            return {"ok": False, "error": "No valid key reached the server. Paste the whole key and try again."}
+        if settings.scripted:
+            return {"ok": True}
+        from app.tools.http import source_client
+
+        with source_client(settings) as http:
+            problem = youtube.check_key(http, key)
+        return {"ok": problem is None, "error": problem}
 
     @app.post("/api/projects/{project_id}/modules/{module_id}/done")
     def module_done(project_id: str, module_id: str, body: DoneBody) -> dict:

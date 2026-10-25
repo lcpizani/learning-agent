@@ -1,8 +1,10 @@
 """YouTube lectures and talks: search_videos and read_video (YouTube Data API v3).
 
-Optional: the tools exist only when YOUTUBE_API_KEY is set (or in the scripted
-fixture). A search costs 100 quota units and a read costs 1, out of a free
-10,000 a day. The key goes only into the request; recordings drop it.
+Optional: the tools exist only when a key is available: the visitor's own key,
+sent with each request in the X-YouTube-Key header, or the server's
+YOUTUBE_API_KEY (or in the scripted fixture). A search costs 100 quota units and
+a read costs 1, out of a free 10,000 a day. The key goes only into the request;
+it is never stored or traced, and recordings drop it.
 
 Titles and descriptions in search snippets are HTML-escaped; video lengths are
 ISO 8601 durations (PT1H2M3S); statistics are strings and may be hidden.
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 import html
 import re
+from contextvars import ContextVar
 from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -27,6 +30,10 @@ from app.schemas import SourceItem
 from app.tools.http import SourceError, get_json
 
 BASE = "https://www.googleapis.com/youtube/v3"
+KEY_HEADER = "X-YouTube-Key"
+KEY_SHAPE = re.compile(r"[A-Za-z0-9_-]{20,100}")
+# The visitor's key for the current request only; main.py sets it from KEY_HEADER and resets it after.
+VISITOR_KEY: ContextVar[str] = ContextVar("youtube_visitor_key", default="")
 # At most 20 videos per search, for now (see docs/decisions.md). A search costs
 # 100 quota units whatever its size, and the API allows up to 50.
 MAX_RESULTS = 20
@@ -170,6 +177,28 @@ def _date(value: str | None) -> str | None:
 
 def _year(value: str | None) -> int | None:
     return _count(value[:4]) if value else None
+
+
+def visitor_key(header: str | None) -> str:
+    """The key from the request header, or "" when it is missing or not shaped like a key."""
+    value = (header or "").strip()
+    return value if KEY_SHAPE.fullmatch(value) else ""
+
+
+def check_key(client: httpx.Client, key: str) -> str | None:
+    """None when the key can use the YouTube Data API, otherwise why not. One request, 1 quota unit."""
+    try:
+        response = client.get(f"{BASE}/videos", params=_params(key, part="id", id="dQw4w9WgXcQ"))
+    except httpx.HTTPError:
+        return "YouTube didn't answer. Try again in a minute."
+    if response.status_code == 200:
+        return None
+    if response.status_code == 400:
+        return "YouTube didn't accept this key. Check that you copied all of it."
+    if response.status_code == 403:
+        return ("YouTube refused this key. In Google Cloud, enable the YouTube Data API v3 for the key's project "
+                "and check the key's restrictions and quota.")
+    return f"YouTube answered HTTP {response.status_code}. Try again later."
 
 
 def _params(key: str, **values: Any) -> dict[str, Any]:

@@ -155,10 +155,15 @@ function stepFor(event) {
   return null;
 }
 
-async function api(method, path, body) {
+// The visitor's own YouTube key stays in this browser and goes with each request; the server never saves it.
+const YOUTUBE_KEY = "youtubeKey";
+
+async function api(method, path, body, youtubeKey = remember(YOUTUBE_KEY)) {
+  const headers = body === undefined ? {} : { "Content-Type": "application/json" };
+  if (youtubeKey) headers["X-YouTube-Key"] = youtubeKey;
   const response = await fetch(path, {
     method,
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let data = {};
@@ -1176,6 +1181,47 @@ async function loadJournal(el) {
 
 // Settings: every change saves on its own
 
+function videoKeyCard(serverKey) {
+  const saved = remember(YOUTUBE_KEY);
+  const input = h("input", { type: "password", class: "grow", autocomplete: "off", spellcheck: "false",
+    placeholder: saved ? "Paste a new key to replace yours" : "Paste your YouTube Data API key", "aria-label": "YouTube API key" });
+  const status = h("p", { class: "small muted", role: "status" },
+    saved ? "Your key is saved in this browser. Plans you build here include videos." : "No key saved in this browser.");
+  const save = h("button", { class: "button small", type: "button" }, "Save and test");
+  const remove = saved ? h("button", { class: "button small quiet", type: "button" }, "Remove my key") : null;
+  save.addEventListener("click", async () => {
+    const key = input.value.trim();
+    if (!key) { input.focus(); return; }
+    save.disabled = true;
+    status.textContent = "Testing the key with YouTube…";
+    try {
+      const result = await api("POST", "/api/videos/check", undefined, key);
+      if (!result.ok) { status.textContent = result.error; toast(result.error, { kind: "error" }); return; }
+      remember(YOUTUBE_KEY, key);
+      toast("YouTube key saved. Plans you build now include videos.");
+      loadSettings();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      save.disabled = false;
+    }
+  });
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") save.click(); });
+  if (remove) remove.addEventListener("click", () => {
+    try { localStorage.removeItem(YOUTUBE_KEY); } catch { /* storage is optional */ }
+    toast("Your YouTube key was removed from this browser.");
+    loadSettings();
+  });
+  return h("div", { class: "card stack" }, h("h2", {}, "Video search"),
+    h("p", { class: "muted small" }, serverKey
+      ? "This app already searches YouTube for lectures. You can use your own YouTube key instead."
+      : "Plans include YouTube lectures only with your own YouTube Data API key. Without one, plans use papers, books and Wikipedia."),
+    h("p", { class: "muted small" }, "Your key stays in this browser. It goes with each request to this app, which uses it to search YouTube and never saves it. ",
+      h("a", { href: "https://developers.google.com/youtube/v3/getting-started", target: "_blank", rel: "noopener" }, "How to get a key")),
+    h("div", { class: "row" }, input, save, remove),
+    status);
+}
+
 async function saveSettings(body, label) {
   try {
     await api("PUT", "/api/settings", body);
@@ -1251,6 +1297,7 @@ async function loadSettings() {
     return text;
   };
   s.patterns.forEach(addPattern);
+  const videos = videoKeyCard(s.videos_server_key);
   const dev = h("input", { type: "checkbox", checked: devTrace(), onchange: (e) => {
     remember("devTrace", e.target.checked ? "on" : "off"); renderHeader(); toast(e.target.checked ? "Trace shown." : "Trace hidden.");
   } });
@@ -1268,6 +1315,7 @@ async function loadSettings() {
     h("div", { class: "card stack" }, h("h2", {}, "What I've noticed about you"),
       h("p", { class: "muted small" }, "Notes I learn from check-ins and dismissals. Correct or delete anything that's wrong."),
       patterns, h("div", { class: "row" }, h("button", { class: "button small ghost", onclick: () => addPattern({}).focus() }, "Add a note"))),
+    videos,
     h("div", { class: "card stack" }, h("h2", {}, "Developer"),
       h("label", {}, dev, "Show the Trace view (every model request, tool call and review round)")),
   ].filter(Boolean));

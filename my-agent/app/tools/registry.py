@@ -180,12 +180,12 @@ class ToolBox:
                     merge_item(self.cache, item)
                 return result
             case "search_videos":
-                results, items = youtube.search_videos(self.http, self.settings.youtube_api_key, args.query, args.limit)
+                results, items = youtube.search_videos(self.http, self.youtube_key, args.query, args.limit)
                 for item in items:
                     merge_item(self.cache, item)
                 return {"results": results} if results else {"results": [], "note": "No videos matched; try broader words."}
             case "read_video":
-                result, item = youtube.read_video(self.http, self.settings.youtube_api_key, args.item_id)
+                result, item = youtube.read_video(self.http, self.youtube_key, args.item_id)
                 merge_item(self.cache, item)
                 return result
             case "read_plan_history":
@@ -226,8 +226,13 @@ class ToolBox:
                               error="error" in observation)
         return observation, text
 
+    @property
+    def youtube_key(self) -> str:
+        """The visitor's own key for this request, else the server's."""
+        return youtube.VISITOR_KEY.get() or self.settings.youtube_api_key
+
     def available(self, name: str) -> bool:
-        return name not in VIDEO_TOOLS or self.settings.videos_enabled
+        return name not in VIDEO_TOOLS or self.settings.videos_enabled or bool(youtube.VISITOR_KEY.get())
 
     def tools(self, names: tuple[str, ...]) -> list[StructuredTool]:
         def make(tool_name: str) -> StructuredTool:

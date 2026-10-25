@@ -31,5 +31,16 @@
     "publicWeb": false
   },
   "storage": {"visitorMiB": 1, "schema": "chat.v1"},
-  "integrations": []
+  "integrations": [
+    {
+      "name": "youtube",
+      "credentialMode": "environment",
+      "billingOwner": "author",
+      "purpose": "Find YouTube lectures for study plans.",
+      "costDisclosure": "Uses the author's YouTube Data API quota; no paid usage declared.",
+      "destination": "www.googleapis.com",
+      "environmentVariable": "APP_SECRET_YOUTUBE_API_KEY",
+      "serviceCapUsd": "0"
+    }
+  ]
 }

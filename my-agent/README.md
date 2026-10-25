@@ -59,6 +59,13 @@ in Google Cloud and set `YOUTUBE_API_KEY` in `.env`. A search returns at most 20
 videos with their length and statistics (see `docs/decisions.md`) and uses 101 of the free 10,000 daily quota units. Without a key the planner uses papers, books and
 Wikipedia only.
 
+Visitors can also bring their own key: **Settings → Video search** tests it
+with one YouTube request (1 quota unit) and saves it in their browser only. The
+browser sends it with each request in the `X-YouTube-Key` header; the server
+uses it for that request and never stores or traces it. A visitor's key wins
+over `YOUTUBE_API_KEY`. This is how the hosted app gets videos, since `.env`
+never goes into the ZIP.
+
 ```sh
 uv run --locked --env-file .env python -m app.main
 ```

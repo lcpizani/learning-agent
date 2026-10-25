@@ -1356,6 +1356,7 @@ class LearningService:
             "presets": rules.PRESET_LABELS,
             "settings": learner.settings.model_dump(mode="json"),
             "patterns": [p.model_dump(mode="json") for p in learner.patterns],
+            "videos_server_key": self.settings.videos_enabled,
             "projects": {p.id: {"tracking_on": p.tracking_on, "radar_on": p.radar_on, "radar_cadence": p.radar_cadence,
                                 "state": p.state, "title": p.title} for p in self.all_projects()},
         }

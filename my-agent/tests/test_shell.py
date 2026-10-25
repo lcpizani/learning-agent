@@ -77,6 +77,16 @@ def test_manifest_matches_build_plan():
         "publicWeb": False,
     }
     assert manifest["storage"] == {"visitorMiB": 1, "schema": "chat.v1"}
+    [youtube] = manifest["integrations"]
+    assert youtube["name"] == "youtube" and youtube["destination"] == "www.googleapis.com"
+    assert youtube["environmentVariable"] == "APP_SECRET_YOUTUBE_API_KEY"
+
+
+def test_the_hosted_youtube_secret_wins_over_the_local_variable():
+    hosted = {"WORKSHOP_BROKER_URL": "https://broker", "WORKSHOP_RUN_TOKEN": "t", "WORKSHOP_RUN_ID": "r"}
+    assert load_settings({**hosted, "APP_SECRET_YOUTUBE_API_KEY": "secret"}).youtube_api_key == "secret"
+    assert load_settings({**hosted, "APP_SECRET_YOUTUBE_API_KEY": "secret", "YOUTUBE_API_KEY": "local"}).youtube_api_key == "secret"
+    assert load_settings({**hosted, "YOUTUBE_API_KEY": "local"}).youtube_api_key == "local"
 
 
 def test_env_example_values_are_empty():
@@ -139,3 +149,18 @@ def test_package_refuses_filled_credential(tmp_path):
     result = _package(root, "build", "--slug", SLUG, "--output", str(tmp_path / "x.zip"))
     assert result.returncode != 0
     assert "credential field" in result.stderr
+
+
+def test_the_visitor_youtube_key_reaches_the_request_and_no_further(monkeypatch):
+    from app.tools import youtube
+
+    settings = load_settings({"WORKSHOP_DEVELOPMENT_URL": "https://gw.invalid", "WORKSHOP_DEVELOPMENT_TOKEN": "t"})
+    seen = []
+    monkeypatch.setattr(youtube, "check_key", lambda _http, key: seen.append(key) or None)
+    client = TestClient(create_app(settings))
+    key = "AIzaSyA-abcdefghijklmnopqrstuvwxyz0123"
+    assert client.post("/api/videos/check", headers={"X-YouTube-Key": key}).json() == {"ok": True, "error": None}
+    assert seen == [key]
+    assert youtube.VISITOR_KEY.get() == ""
+    missing = client.post("/api/videos/check").json()
+    assert missing["ok"] is False and "No valid key" in missing["error"]

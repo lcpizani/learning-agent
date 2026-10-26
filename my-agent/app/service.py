@@ -937,8 +937,9 @@ class LearningService:
         return ended
 
     def journal(self, project_id: str) -> dict[str, Any]:
-        project = self.load_project(project_id)
-        return {"entries": [e.model_dump(mode="json") for e in project.journal]}
+        with self.locked():  # every storage read waits its turn: the hosted proxy caps concurrent requests
+            project = self.load_project(project_id)
+            return {"entries": [e.model_dump(mode="json") for e in project.journal]}
 
     # Lifecycle: silence, confident, updates, archive, restart, extend, derive, plan end
 
@@ -1332,8 +1333,9 @@ class LearningService:
         return f"{slug}-sessions.ics", text
 
     def history(self, project_id: str) -> dict[str, Any]:
-        project = self.load_project(project_id)
-        return versions.history(self.plan_of(project))
+        with self.locked():
+            project = self.load_project(project_id)
+            return versions.history(self.plan_of(project))
 
     def restore(self, project_id: str, number: int) -> dict[str, Any]:
         with self.locked():
@@ -1350,6 +1352,10 @@ class LearningService:
     # Settings
 
     def get_settings(self) -> dict[str, Any]:
+        with self.locked():
+            return self._settings_view()
+
+    def _settings_view(self) -> dict[str, Any]:
         learner = self.load_learner()
         return {
             "approval_rules": learner.approval_rules.model_dump(mode="json"),

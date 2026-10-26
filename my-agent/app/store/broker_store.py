@@ -8,6 +8,7 @@ else wrote first: reload, reapply the change to the fresh value, write again.
 from __future__ import annotations
 
 import copy
+import time
 from urllib.parse import quote
 
 import httpx
@@ -16,6 +17,12 @@ from app.broker import STORAGE_SCHEMA, error_message
 from app.store.base import Change, RecordStore, StorageError, Value, encoded_size
 
 MAX_CONFLICT_RETRIES = 5
+BUSY_WAITS = (0.5, 1, 2, 4, 8)  # seconds between tries while the hosted proxy is at its concurrency limit
+
+
+def busy(response: httpx.Response) -> bool:
+    """The platform refused for load, not for the request: safe to try again shortly."""
+    return response.status_code in (429, 503) or "concurrency" in error_message(response).lower()
 
 
 class BrokerStore(RecordStore):
@@ -31,8 +38,17 @@ class BrokerStore(RecordStore):
     def _path(self, key: str) -> str:
         return f"/v1/storage/objects/{quote(key, safe='')}"
 
+    def _send(self, method: str, key: str, **kwargs) -> httpx.Response:
+        # A read, or a write guarded by If-Match / If-None-Match, so trying again never overwrites anything.
+        for wait in (*BUSY_WAITS, None):
+            response = self.http.request(method, self._path(key), **kwargs)
+            if wait is None or not busy(response):
+                return response
+            time.sleep(wait)
+        raise AssertionError("unreachable")
+
     def _get(self, key: str) -> tuple[Value | None, str | None]:
-        response = self.http.get(self._path(key))
+        response = self._send("GET", key)
         if response.status_code == 404:
             self._sizes.pop(key, None)
             return None, None
@@ -52,9 +68,7 @@ class BrokerStore(RecordStore):
             new = change(copy.deepcopy(current))
             self.check_size(key, new)
             condition = {"If-Match": etag} if etag else {"If-None-Match": "*"}
-            response = self.http.put(
-                self._path(key), json={"schema": STORAGE_SCHEMA, "value": new}, headers=condition
-            )
+            response = self._send("PUT", key, json={"schema": STORAGE_SCHEMA, "value": new}, headers=condition)
             if response.status_code == 412:
                 continue  # Someone else wrote first; reapply to their value.
             if response.status_code not in (200, 201):

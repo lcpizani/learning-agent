@@ -317,3 +317,37 @@ def test_scripted_model_replays_without_network(monkeypatch):
         assert model.with_structured_output(Answer, method="function_calling").invoke("x") == Answer(text="done")
     with purpose("chat"), pytest.raises(ScriptError, match="ran out"):
         model.invoke("third")
+
+
+def test_storage_waits_out_a_busy_proxy_and_then_reads(monkeypatch):
+    from app.store import broker_store
+    from app.store.broker_store import BrokerStore
+    waits, calls = [], []
+    monkeypatch.setattr(broker_store.time, "sleep", waits.append)
+    busy = {"error": {"message": "Sandbox proxy concurrency is exhausted."}}
+
+    def handler(request):
+        calls.append(request.method)
+        if len(calls) < 3:
+            return httpx.Response(503, json=busy)
+        return httpx.Response(200, json={"object": {"key": "learner", "schema": "chat.v1", "value": {"a": 1}, "etag": "e1"}})
+
+    store = BrokerStore(httpx.Client(base_url="https://b", transport=httpx.MockTransport(handler)), schema="chat.v1", limit_bytes=None)
+    assert store.load("learner") == {"a": 1}
+    assert calls == ["GET", "GET", "GET"] and waits == [0.5, 1]
+
+
+def test_storage_gives_up_on_a_proxy_that_stays_busy_and_never_retries_real_errors(monkeypatch):
+    from app.store import broker_store
+    from app.store.base import StorageError
+    from app.store.broker_store import BUSY_WAITS, BrokerStore
+    monkeypatch.setattr(broker_store.time, "sleep", lambda _s: None)
+    for status, message, tries in [(429, "Too many requests", len(BUSY_WAITS) + 1), (500, "Broken", 1)]:
+        calls = []
+        def handler(request, status=status, message=message):
+            calls.append(1)
+            return httpx.Response(status, json={"error": {"message": message}})
+        store = BrokerStore(httpx.Client(base_url="https://b", transport=httpx.MockTransport(handler)), schema="chat.v1", limit_bytes=None)
+        with pytest.raises(StorageError):
+            store.load("learner")
+        assert len(calls) == tries

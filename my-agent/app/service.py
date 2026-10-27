@@ -285,7 +285,9 @@ class LearningService:
             try:
                 decision = intake_graph.check_scope(self.runtime(), project_id=project.id, message=message)
             except (AgentFailure, BudgetExhausted) as error:
-                return {"declined": False, "error": str(error), "project_id": None}
+                self.trace.record("run_failed", project_id=project.id, purpose="intake.scope", error=str(error))
+                label = error.label if isinstance(error, AgentFailure) else "your allowance is used up"
+                return {"declined": False, "error": f"I couldn't check your topic ({label}). Try again.", "project_id": None}
             if not decision.in_scope:
                 # Out of scope: no project is kept, only the decline.
                 return {"declined": True, "message": decline_message(decision), "project_id": None}
@@ -323,7 +325,7 @@ class LearningService:
             return
         except AgentFailure as error:
             self.trace.record("run_failed", project_id=project.id, purpose="intake.profile", error=str(error))
-            self.say(project, "planner", f"I couldn't read your answers this time: {error} They are saved; "
+            self.say(project, "planner", f"I couldn't read your answers this time ({error.label}). They are saved; "
                                          "press Retry to try again.", "notice")
             self.mark_retry(project, "intake")
             return
@@ -367,7 +369,7 @@ class LearningService:
             return
         except AgentFailure as error:
             self.trace.record("run_failed", project_id=project.id, purpose="plan.build", error=str(error))
-            self.say(project, "planner", f"I couldn't finish the plan this time: {error} Your answers are saved; "
+            self.say(project, "planner", f"I couldn't finish the plan this time ({error.label}). Your answers are saved; "
                                          "press Retry to try again.", "notice")
             self.mark_retry(project, "plan", request=request)
             return
@@ -404,7 +406,7 @@ class LearningService:
                 self.say(project, "planner", ALLOWANCE_MESSAGE, "notice")
             except AgentFailure as error:
                 self.trace.record("run_failed", project_id=project.id, purpose=f"chat.{flow}", error=str(error))
-                self.say(project, "planner", f"Something went wrong on my side: {error} Nothing in your plan changed.", "notice")
+                self.say(project, "planner", f"Something went wrong on my side ({error.label}). Nothing in your plan changed.", "notice")
                 self.mark_retry(project, "chat", message=message)
             self.save_project(project)
             return {"ok": True}
@@ -435,7 +437,7 @@ class LearningService:
                 self.say(project, "planner", ALLOWANCE_MESSAGE, "notice")
             except AgentFailure as error:
                 self.trace.record("run_failed", project_id=project.id, purpose=f"retry.{kind}", error=str(error))
-                self.say(project, "planner", f"That still didn't work: {error}", "notice")
+                self.say(project, "planner", f"That still didn't work ({error.label}). Try again in a moment.", "notice")
                 self.mark_retry(project, kind, message=message, request=request)
             self.save_project(project)
             return {"ok": True}
@@ -919,7 +921,7 @@ class LearningService:
                 entry = None
             except AgentFailure as error:
                 self.trace.record("run_failed", project_id=project.id, purpose="journal", error=str(error))
-                raise ServiceError(f"I couldn't write the journal entry: {error}", 502) from error
+                raise ServiceError(f"I couldn't write the journal entry ({error.label}).", 502) from error
             self.save_project(project)
             return {"journal_entry": entry.model_dump(mode="json") if entry else None}
 
@@ -1028,7 +1030,9 @@ class LearningService:
             try:
                 decision = intake_graph.check_scope(self.runtime(), project_id=project.id, message=message)
             except (AgentFailure, BudgetExhausted) as error:
-                self.say(project, "planner", f"I couldn't start the new plan: {error}", "notice")
+                self.trace.record("run_failed", project_id=project.id, purpose="derive.scope", error=str(error))
+                self.say(project, "planner", f"I couldn't start the new plan ({error.label}). Try again."
+                         if isinstance(error, AgentFailure) else ALLOWANCE_MESSAGE, "notice")
                 self.save_project(project)
                 return {"ok": False}
             if not decision.in_scope:
@@ -1163,7 +1167,7 @@ class LearningService:
                 result = {"added": 0, "proposed": 0}
             except AgentFailure as error:
                 self.trace.record("run_failed", project_id=project.id, purpose="radar", error=str(error))
-                raise ServiceError(f"The radar sweep failed: {error}", 502) from error
+                raise ServiceError(f"The search for new material failed ({error.label}).", 502) from error
             self.save_project(project)
             return result
 
@@ -1328,7 +1332,8 @@ class LearningService:
             hour, minute = map(int, learner.settings.study_time.split(":"))
             text = plan_calendar(plan_id=plan.id, title=project.title, content=versions.current_content(plan),
                                  today=self.today(), timezone=learner.settings.timezone,
-                                 study_time=time(hour, minute), now=self.now(), app_url=app_url)
+                                 study_time=time(hour, minute), now=self.now(), app_url=app_url,
+                                 items=project.source_cache, sequence=len(plan.versions))
         slug = re.sub(r"[^a-z0-9]+", "-", project.title.lower()).strip("-")[:40] or "plan"
         return f"{slug}-sessions.ics", text
 

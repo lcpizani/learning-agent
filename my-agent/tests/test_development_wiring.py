@@ -77,7 +77,9 @@ def test_a_text_reply_is_logged_clearly(tmp_path):
     texts = ["Sure, happy to help you learn that!", "Let's get started then."]
     service, client = dev_service(tmp_path, [completion(content=t) for t in texts], echo=log)
     result = client.post("/api/projects", json={"message": "Teach me reinforcement learning"}).json()
-    assert "still invalid after one correction" in result["error"]
+    # The learner sees the kind of failure; the details go to the trace and the console.
+    assert result["error"] == "I couldn't check your topic (the AI model's reply couldn't be read). Try again."
+    assert "still invalid after one correction" in service.trace.since(0, None)[-1]["error"]
     printed = log.getvalue()
     assert "✗" in printed and "model replied with text instead: Sure, happy to help" in printed
     assert "the reply was plain text" in printed and "finish=stop" in printed and "1 in / 1 out tokens" in printed

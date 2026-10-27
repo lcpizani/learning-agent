@@ -307,14 +307,15 @@ def test_chat_context_shows_the_plan_not_accepted_yet(env):
     assert "Proposed plan, NOT accepted yet" in str(chat["messages"])
 
 
-def test_an_unexpected_crash_says_what_broke(env, monkeypatch):
+def test_an_unexpected_crash_says_only_what_kind_of_error(env, monkeypatch):
     client, service, _ = env
     bare = TestClient(client.app, raise_server_exceptions=False)
     monkeypatch.setattr(service, "state", lambda *_a, **_k: (_ for _ in ()).throw(KeyError("object")))
     response = bare.get("/api/state")
     assert response.status_code == 500
-    assert response.json()["error"] == "The server hit an unexpected error (KeyError: 'object')."
-    assert [e["path"] for e in service.trace.since(0, None) if e["kind"] == "server_error"] == ["/api/state"]
+    assert response.json()["error"] == "The server hit an unexpected error (KeyError)."
+    [crash] = [e for e in service.trace.since(0, None) if e["kind"] == "server_error"]
+    assert crash["path"] == "/api/state" and crash["error"] == "KeyError: 'object'"  # the details stay in the trace
 
 
 def test_a_crash_never_shows_the_visitors_youtube_key(env, monkeypatch):
@@ -324,5 +325,5 @@ def test_a_crash_never_shows_the_visitors_youtube_key(env, monkeypatch):
     boom = RuntimeError("GET https://www.googleapis.com/youtube/v3/search?q=x&key=" + key + " failed")
     monkeypatch.setattr(service, "state", lambda *_a, **_k: (_ for _ in ()).throw(boom))
     response = bare.get("/api/state", headers={"X-YouTube-Key": key})
-    assert response.status_code == 500 and key not in response.text and "[redacted]" in response.text
+    assert response.status_code == 500 and key not in response.text and "RuntimeError" in response.text
     assert all(key not in str(e) for e in service.trace.since(0, None))

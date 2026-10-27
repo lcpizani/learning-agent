@@ -144,7 +144,8 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
                 app.state.service.trace.record("server_error", path=request.url.path, error=detail)
         except Exception:
             pass  # reporting must never replace the answer with a bare 500
-        return JSONResponse({"error": f"The server hit an unexpected error ({detail})."}, status_code=500)
+        # The visitor sees only the kind of error; the details are in the trace and the server log.
+        return JSONResponse({"error": f"The server hit an unexpected error ({type(error).__name__})."}, status_code=500)
 
     def redacted(text: str) -> str:
         for secret in (settings.token, settings.youtube_api_key, youtube.VISITOR_KEY.get()):
@@ -193,7 +194,10 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
 
     @app.get("/api/projects/{project_id}/calendar.ics")
     def calendar(project_id: str, request: Request) -> Response:
-        name, text = svc().calendar(project_id, app_url=str(request.base_url))
+        # Only a link that still opens later: https, or this computer. Behind a proxy the address may be internal.
+        base = str(request.base_url)
+        public = base.startswith("https://") or request.url.hostname in ("localhost", "127.0.0.1")
+        name, text = svc().calendar(project_id, app_url=base if public else "")
         return Response(text, media_type="text/calendar; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 

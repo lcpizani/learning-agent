@@ -47,7 +47,7 @@ from typing import Any, TypedDict, get_args
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END, START, StateGraph
 
-from app.domain.validate import repair_ids, schedule_draft, trim_to_fit, validate_draft
+from app.domain.validate import repair_ids, schedule_draft, split_long_sessions, trim_to_fit, validate_draft
 from app.graphs.common import AgentFailure, Runtime, call_structured, run_tools
 from app.schemas import (
     DraftPlan, PlannerRevision, Profile, ReviewResult, ReviewRound, SourceItem, SourceRequest, SourceRequests, SourceTool,
@@ -93,6 +93,7 @@ class PlanBuildState(TypedDict, total=False):
     draft: dict[str, Any] | None
     errors: list[str]
     fixed: bool
+    fix_error: str  # the fix reply could not be read; the draft before it was kept
     round: int
     review_log: list[dict[str, Any]]
     last_review: dict[str, Any] | None
@@ -363,9 +364,17 @@ def build_plan_graph(rt: Runtime, toolbox: ToolBox, checkpointer: Any = None):
 
     def validate(state: PlanBuildState) -> dict:
         draft_plan, mapped = repair_ids(DraftPlan.model_validate(state["draft"]), toolbox.cache)
-        repaired = {"draft": draft_plan.model_dump(mode="json")} if mapped else {}
         if mapped:
             rt.trace.record("ids_repaired", project_id=state["project_id"], mapped=mapped)
+        draft_plan, split = split_long_sessions(draft_plan, profile_of(state))
+        repaired: dict[str, Any] = {"draft": draft_plan.model_dump(mode="json")} if mapped or split else {}
+        if split:
+            rt.trace.record("sessions_split", project_id=state["project_id"], modules=split)
+            limit = profile_of(state).session_minutes
+            lost = any(old * minutes > new * limit for old, minutes, new in split.values())
+            note = (f"To fit your {limit}-minute sessions I split longer ones into more sessions"
+                    + (", and a few hours were left out because a module can have at most 20 sessions." if lost else "."))
+            repaired["notes"] = " ".join(filter(None, [state.get("notes", ""), note]))
         errors = validate_draft(draft_plan, profile_of(state), toolbox.cache) + video_errors(draft_plan)
         if errors and state.get("fixed"):
             # Last chance: if shorter or fewer sessions make the whole plan pass, use that rather than lose the plan.
@@ -374,12 +383,11 @@ def build_plan_graph(rt: Runtime, toolbox: ToolBox, checkpointer: Any = None):
                     and not validate_draft(trimmed, profile_of(state), toolbox.cache) + video_errors(trimmed)):
                 counts = {i: cut.count(i) for i in dict.fromkeys(cut)}
                 rt.trace.record("sessions_trimmed", project_id=state["project_id"], modules=counts, errors=errors)
-                note = "To fit your schedule I shortened sessions to at most {} minutes".format(
-                    profile_of(state).session_minutes) + (
-                    " and removed " + ", ".join(f"{n} session{'s' * (n > 1)} from {i}" for i, n in counts.items())
-                    if counts else "") + "."
+                # Sessions are no longer than the learner's by now (split above), so trimming only removes some.
+                note = "To fit your schedule I removed " + ", ".join(
+                    f"{n} session{'s' * (n > 1)} from {i}" for i, n in counts.items()) + "."
                 return {"errors": [], "draft": trimmed.model_dump(mode="json"),
-                        "notes": " ".join(filter(None, [state.get("notes", ""), note]))}
+                        "notes": " ".join(filter(None, [repaired.get("notes", state.get("notes", "")), note]))}
         if errors:
             rt.trace.record("validation_failure", project_id=state["project_id"], role="planner",
                             purpose="plan.validate", errors=errors, fixed_before=state.get("fixed", False))
@@ -399,19 +407,32 @@ def build_plan_graph(rt: Runtime, toolbox: ToolBox, checkpointer: Any = None):
     def fix(state: PlanBuildState) -> dict:
         ask = HumanMessage(content=(
             "The application rejected this draft:\n- " + "\n- ".join(state["errors"]) +
-            "\nReturn a corrected DraftPlan. Keep everything else."
+            "\nReturn the whole corrected DraftPlan, every module, not only the parts you changed. Keep everything else."
         ))
-        plan = call_structured(
-            rt, project_id=state["project_id"], role="planner", purpose="plan.fix", skills=planner_skills(state),
-            context=_planner_context(rt, state),
-            messages=[HumanMessage(content=sources_report(state)),
-                      HumanMessage(content="Your draft:\n" + json.dumps(state["draft"])), ask],
-            schema=DraftPlan,
-        )
+        try:
+            plan = call_structured(
+                rt, project_id=state["project_id"], role="planner", purpose="plan.fix", skills=planner_skills(state),
+                context=_planner_context(rt, state),
+                messages=[HumanMessage(content=sources_report(state)),
+                          HumanMessage(content="Your draft:\n" + json.dumps(state["draft"])), ask],
+                schema=DraftPlan,
+            )
+        except AgentFailure as error:
+            # An unreadable fix should not lose a readable draft: validate again with fixed set, where fewer
+            # sessions are the last chance before the build fails. Any other failure (the model unreachable,
+            # a missing fixture reply) stops here, where Retry resumes at the fix instead of rebuilding.
+            if error.kind != "unreadable_reply":
+                raise
+            skipped(state, "plan.fix", error, "keeping the draft and trimming sessions to fit")
+            return {"fixed": True, "fix_error": str(error)}
         return {"draft": plan.model_dump(mode="json"), "fixed": True, "notes": plan.notes or state.get("notes", "")}
 
     def fail(state: PlanBuildState) -> dict:
-        raise AgentFailure("The plan still had problems after one fix: " + "; ".join(state["errors"]))
+        problems = "; ".join(state["errors"])
+        if state.get("fix_error"):
+            raise AgentFailure(f"The plan had problems and the fix could not be read ({state['fix_error'][:300]}): {problems}",
+                               "plan_checks")
+        raise AgentFailure("The plan still had problems after one fix: " + problems, "plan_checks")
 
     def review(state: PlanBuildState) -> dict:
         # The draft passed validation before review, so a failed review keeps it rather than losing the plan.
@@ -559,6 +580,9 @@ def run_plan_build(rt: Runtime, toolbox: ToolBox, *, project_id: str, profile: P
             result = graph.invoke(None, config)
             rt.checkpointer.delete_thread(thread_id)  # done: only a stopped build keeps its steps
             return result
+    if saved:
+        # A fresh build starts from nothing: a failed run's steps (fixed, fix_error, round) must not carry over.
+        rt.checkpointer.delete_thread(thread_id)
     result = graph.invoke(
         {"project_id": project_id, "profile": profile.model_dump(mode="json"), "request": request, "keep": keep or []},
         config,

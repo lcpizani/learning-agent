@@ -109,6 +109,27 @@ function uuid() {
 
 // Only web links become links: a stored "javascript:" URL must never run when clicked.
 function safeHref(url) { return /^https?:\/\//i.test(url || "") ? url : null; }
+
+// Web links in a message become links that open in a new tab; the rest stays text.
+// A Markdown link, [title](https://…), shows its title.
+function linkify(text) {
+  const source = String(text || "");
+  const parts = [];
+  let last = 0;
+  // A URL may hold balanced parentheses, as Wikipedia's do: .../Python_(programming_language)
+  for (const match of source.matchAll(/\[([^\]\n]+)\]\((https?:\/\/(?:[^\s()]|\([^\s()]*\))+)\)|https?:\/\/[^\s<>"]+/gi)) {
+    let [whole, label, url] = match;
+    if (!url) {
+      url = whole.replace(/[.,;:!?'*]+$/, "");
+      if (url.endsWith(")") && !url.includes("(")) url = url.replace(/\)+$/, ""); // "(see https://…)"
+      whole = url;
+    }
+    parts.push(source.slice(last, match.index), h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, label || url));
+    last = match.index + whole.length;
+  }
+  parts.push(source.slice(last));
+  return parts;
+}
 function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
 function shortTitle(title) { return (title || "").split(":")[0]; }
 function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
@@ -119,8 +140,7 @@ function itemOf(id) {
 }
 function devTrace() {
   const saved = remember("devTrace");
-  if (saved === "on" || saved === "off") return saved === "on";
-  return app.state ? app.state.mode !== "hosted" : false;
+  return saved !== "off"; // on by default everywhere; Settings can turn it off
 }
 
 // Toasts and progress
@@ -466,11 +486,11 @@ function renderChat(el) {
       log.append(h("div", { class: "day-divider" }, h("span", {}, fmtDate(day, true))));
       lastDay = day;
     }
-    if (m.role === "system") { log.append(h("div", { class: "msg system" }, m.text)); continue; }
+    if (m.role === "system") { log.append(h("div", { class: "msg system" }, linkify(m.text))); continue; }
     const label = KIND_LABEL[m.kind];
     log.append(h("div", { class: "msg " + m.role },
       m.role === "planner" ? h("span", { class: "who" }, "Planner", label ? ` · ${label}` : "") : null,
-      m.text));
+      linkify(m.text)));
   }
   if (app.pending) {
     log.append(h("div", { class: "msg learner" }, app.pending),
@@ -532,9 +552,14 @@ function intakeForm(p) {
   const draftKey = "intake:" + p.session.id;
   const a = { ...p.intake.answers, ...(p.intake.sent ? {} : intakeDraft(p) || {}) };
   let number = 0;
-  const label = (field) => `${++number}. ${q.questions[field]}`;
+  // The answers `missing` checks below; session length always has a value, so it needs no mark.
+  const REQUIRED = new Set(["topic", "goal", "focus", "timeframe_weeks", "session_days", "start_date", "preset"]);
+  const label = (field) => [`${++number}. ${q.questions[field]}`,
+    REQUIRED.has(field) ? h("span", { class: "required", "aria-hidden": "true" }, " *") : null,
+    REQUIRED.has(field) ? h("span", { class: "visually-hidden" }, " (required)") : null];
   const ask = (field, control) => h("div", { class: "question" },
-    h("label", { class: "question-label", for: "q-" + field }, label(field)), control);
+    h("label", { class: "question-label", for: "q-" + field }, label(field)),
+    REQUIRED.has(field) ? (control.setAttribute("aria-required", "true"), control) : control);
   const choose = (field, controls) => h("fieldset", { class: "question" },
     h("legend", { class: "question-label" }, label(field)), h("div", { class: "choices" }, controls));
   const text = (field, rows, placeholder) => (rows
@@ -603,7 +628,8 @@ function intakeForm(p) {
       h("p", { class: "muted small" }, p.intake.sent
         ? "These didn't go through. Change anything you like and send them again, or press Retry."
         : "Answer in your own words. I'll read everything together, so you don't need to be precise."),
-      h("p", { class: "muted small" }, "Your answers and chats are saved so your plan is here next time. Leave out anything private, like passwords or health or financial details.")),
+      h("p", { class: "muted small" }, "Your answers and chats are saved so your plan is here next time. Leave out anything private, like passwords or health or financial details."),
+      h("p", { class: "muted small" }, h("span", { class: "required", "aria-hidden": "true" }, "*"), " marks a required answer.")),
     h("h3", {}, "Your topic"),
     ask("topic", topic), ask("interests", interests), ask("goal", goal),
     choose("focus", radios("focus", q.focus)), ask("prior_knowledge", prior),
@@ -649,7 +675,7 @@ function checkinWaiting(p) {
   const session = p.session;
   const thread = h("div", { class: "chat thread", "aria-live": "polite" },
     session.messages.filter((m) => m.kind === "checkin" && m.at >= session.started_at && m.role !== "system")
-      .map((m) => h("div", { class: "msg " + m.role }, m.role === "planner" ? h("span", { class: "who" }, "Planner") : null, m.text)));
+      .map((m) => h("div", { class: "msg " + m.role }, m.role === "planner" ? h("span", { class: "who" }, "Planner") : null, linkify(m.text))));
   const box = h("textarea", { rows: 2, placeholder: "For example: done, or I only got halfway", "aria-label": "Your answer" });
   const send = async () => {
     const message = box.value.trim();
@@ -677,22 +703,63 @@ function upcomingCard(p, pl, settings) {
       : h("p", { class: "muted" }, "No sessions left in this plan."));
 }
 
+// The calendar file opens in Apple Calendar (and Google or Outlook). Events keep their IDs, so adding
+// it again after the plan changes updates them. The plan version added is remembered to offer that update.
+// The file is fetched first, so a refusal shows as a message instead of replacing the app with raw JSON,
+// and the version is remembered only once the file is in hand.
+async function addToCalendar(projectId) {
+  const version = String(plan() ? plan().version : "");
+  try {
+    const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/calendar.ics`);
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      toast(body.error || "I couldn't make the calendar file. Try again.", { kind: "error" });
+      return;
+    }
+    const name = (/filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "") || [])[1] || "plan-sessions.ics";
+    const link = h("a", { href: URL.createObjectURL(await response.blob()), download: name, hidden: true });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    remember(`calendarVersion:${projectId}`, version);
+    toast("Calendar file ready. Open it to add your sessions to Apple Calendar.");
+    render();
+  } catch {
+    toast("I couldn't download the calendar file. Check your connection and try again.", { kind: "error" });
+  }
+}
+
+function calendarStale(projectId) {
+  const added = remember(`calendarVersion:${projectId}`);
+  return Boolean(added) && Boolean(plan()) && added !== String(plan().version);
+}
+
+function calendarButton(p) {
+  const stale = calendarStale(p.id);
+  return h("button", { class: "button small" + (stale ? "" : " ghost"), title: "Puts every upcoming session in your calendar, with a reminder and its links",
+    onclick: () => addToCalendar(p.id) }, stale ? "Update Apple Calendar" : "Add to Apple Calendar");
+}
+
 function reminderCard(p, settings) {
   const time = h("input", { type: "time", value: settings.study_time, "aria-label": "Study time", class: "narrow-time" });
   const download = async () => {
     if (!time.value) return time.focus();
     if (time.value !== settings.study_time && !(await saveSettings({ settings: { study_time: time.value } }, "Study time saved."))) return undefined;
-    window.location.assign(`/api/projects/${encodeURIComponent(p.id)}/calendar.ics`);
+    addToCalendar(p.id);
     return undefined;
   };
   time.addEventListener("change", () => { if (time.value) saveSettings({ settings: { study_time: time.value } }, "Study time saved."); });
   return h("div", { class: "card stack" },
     h("h2", {}, "Reminders in your calendar"),
-    h("p", { class: "muted" }, "I can't send you emails or messages, but your calendar can remind you. Download your upcoming "
-      + "sessions and open the file with your calendar app: each session gets a reminder 15 minutes before it starts."),
+    h("p", { class: "muted" }, "I can't send you emails or messages, but your calendar can remind you. Add your upcoming "
+      + "sessions to Apple Calendar: each one gets a reminder 15 minutes before it starts, with links to what to watch or read."),
     h("div", { class: "row" }, h("label", {}, "I study at", time),
-      h("button", { class: "button small", onclick: download }, "Download calendar file")),
-    h("p", { class: "small muted" }, `Times use your time zone, ${settings.timezone} (change it in Settings). If your plan changes, download it again.`));
+      h("button", { class: "button small", onclick: download }, calendarStale(p.id) ? "Update Apple Calendar" : "Add to Apple Calendar")),
+    h("p", { class: "small muted" }, `Times use your time zone, ${settings.timezone} (change it in Settings). `
+      + "On a Mac or iPhone the file opens in Calendar; Google Calendar and Outlook can import it too. "
+      + "If your plan changes, add it again: moved sessions are updated and skipped ones cancelled. "
+      + "A session removed from the plan stays in your calendar until you delete it."));
 }
 
 function pastCard(pl) {
@@ -777,9 +844,12 @@ function renderPlan(el) {
   const actions = ["active", "radar_only"].includes(p.state) ? h("div", { class: "card row spread" },
     h("div", { class: "row" },
       h("button", { class: "button small ghost", onclick: () => whatsNew(p.id, true) }, "What's new"),
+      p.state === "active" && !calendarStale(p.id) ? calendarButton(p) : null,
       p.state === "active" ? h("button", { class: "button small quiet", onclick: () => extendPlan(p.id) }, "Extend by 2 weeks") : null),
     deriveForm(p)) : null;
-  el.replaceChildren(...[head, actions, ...pl.content.modules.map((m) => moduleCard(p, pl, m)), calendarCard(pl)].filter(Boolean));
+  const stale = p.state === "active" && calendarStale(p.id) ? h("div", { class: "card row spread" },
+    h("span", {}, "Your plan changed since you added it to your calendar."), calendarButton(p)) : null;
+  el.replaceChildren(...[head, stale, actions, ...pl.content.modules.map((m) => moduleCard(p, pl, m)), calendarCard(pl)].filter(Boolean));
 }
 
 function edit(ops, label) {
@@ -993,7 +1063,11 @@ function proposalCard(p, x) {
       } }, "Rebuild with this")));
     card.append(draftView(x.after),
       h("div", { class: "row" },
-        h("button", { class: "button", onclick: () => act("Accepting your plan", () => api("POST", `/api/proposals/${x.id}/accept`)) }, "Accept this plan"),
+        h("button", { class: "button", onclick: async () => {
+          if (!(await act("Accepting your plan", () => api("POST", `/api/proposals/${x.id}/accept`)))) return;
+          if (!project() || project().state !== "active") return; // no sessions ahead to add
+          toast("Your plan is ready. Want its sessions in your calendar?", { action: { label: "Add to Apple Calendar", fn: () => addToCalendar(p.id) } });
+        } }, "Accept this plan"),
         h("button", { class: "button quiet", onclick: () => { ask.hidden = !ask.hidden; } }, "Ask for a different plan…")),
       ask);
     return card;

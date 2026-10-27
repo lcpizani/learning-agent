@@ -534,7 +534,7 @@ The dashboard's **Trace** view filters by model, tools, review, rules and proble
 | `POST /api/proposals/{id}/accept` · `/edit` · `/dismiss` | Decide on a proposal |
 | `POST /api/projects/{id}/plan/edit` · `/plan/reject` | Learner edit of the plan; reject a first plan with a reason |
 | `GET /api/projects/{id}/history` · `POST …/history/{n}/restore` | Versions and dismissals; restore a version |
-| `GET /api/projects/{id}/calendar.ics` | Upcoming sessions as an iCalendar file at the learner's `study_time`, in UTC, with a 15-minute reminder each (`domain/calendar.py`) |
+| `GET /api/projects/{id}/calendar.ics` | Upcoming sessions as an iCalendar file at the learner's `study_time`, in UTC, with a 15-minute reminder each and the session's resources with their links in the notes (`domain/calendar.py`) |
 | `POST /api/projects/{id}/modules/{m}/done` | Module checkbox (tracking only) |
 | `POST /api/projects/{id}/confident` · `/updates` · `/archive` · `/restart` · `/extend` · `/derive` · `/rename` | Lifecycle actions |
 | `POST /api/projects/{id}/radar` | Run a radar sweep now |

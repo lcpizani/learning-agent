@@ -32,7 +32,27 @@ TOOL_LIMIT_NOTE = json.dumps({"error": "Tool call limit reached. Stop researchin
 
 
 class AgentFailure(RuntimeError):
-    """A run failed honestly; prior work is kept and the learner is told."""
+    """A run failed honestly; prior work is kept and the learner is told.
+
+    The message holds the details, for the trace and the server log. The learner sees only `label`,
+    what kind of failure it was: model errors and validation dumps mean nothing to them."""
+
+    LABELS = {
+        "model_unreachable": "the AI model couldn't be reached",
+        "unreadable_reply": "the AI model's reply couldn't be read",
+        "model_refused": "the AI model rejected the request",
+        "plan_checks": "the draft plan didn't pass the app's checks",
+        "script": "the test script ran out",
+        "internal": "an internal error",
+    }
+
+    def __init__(self, message: str, kind: str = "internal"):
+        super().__init__(message)
+        self.kind = kind if kind in self.LABELS else "internal"
+
+    @property
+    def label(self) -> str:
+        return self.LABELS[self.kind]
 
 
 @dataclass
@@ -79,13 +99,25 @@ def _invoke(rt: Runtime, runnable, messages: list[BaseMessage], *, project_id: s
     except (BudgetExhausted, ToolsUnsupported):
         raise
     except ScriptError as error:
-        raise AgentFailure(f"Scripted fixture: {error}") from error
+        raise AgentFailure(f"Scripted fixture: {error}", "script") from error
     except BrokerError as error:
         rt.trace.record("model_error", project_id=project_id, purpose=purpose, error=str(error))
-        raise AgentFailure(str(error)) from error
+        raise AgentFailure(str(error), "model_unreachable") from error
     except Exception as error:  # provider and transport errors: honest, never retried here
         rt.trace.record("model_error", project_id=project_id, purpose=purpose, error=f"{type(error).__name__}: {error}")
-        raise AgentFailure(f"The model request failed ({type(error).__name__}).") from error
+        raise AgentFailure(f"The model request failed ({type(error).__name__}).", _failure_kind(error)) from error
+
+
+def _failure_kind(error: Exception) -> str:
+    """Network trouble and provider outages may pass; a 4xx (context too long, content refused) or our own bug
+    happens again on every try, so it must not be called unreachable."""
+    name = type(error).__name__
+    status = getattr(error, "status_code", None)
+    if any(word in name for word in ("Timeout", "Connect", "Network", "Transport", "RateLimit", "Unavailable")):
+        return "model_unreachable"
+    if isinstance(status, int):
+        return "model_unreachable" if status >= 500 or status == 429 else "model_refused"
+    return "internal"
 
 
 def _model_for(rt: Runtime, project_id: str) -> BaseChatModel:
@@ -93,7 +125,7 @@ def _model_for(rt: Runtime, project_id: str) -> BaseChatModel:
     try:
         return rt.model_for(project_id)
     except BrokerError as error:
-        raise AgentFailure(str(error)) from error
+        raise AgentFailure(str(error), "model_unreachable") from error
 
 
 # Some models leak their own tool-call tokens into what they send, such as <|"|> for a quote. A bare "<|" is
@@ -137,7 +169,10 @@ def _json_in_text(text: str) -> Any:
 
 
 def _from_text(message: AIMessage, schema: type[T]) -> dict[str, Any]:
-    """The schema from a text reply: the first object that validates, else the first object's errors."""
+    """The schema from a text reply: the first object that validates, else the largest object's errors.
+
+    In broken JSON the outer object may not parse while a nested one does (a single resource); its
+    errors would say nothing useful, so the largest object stands for what the model meant to send."""
     objects = _json_objects(_text_of(message.content))
     if not objects:
         return {"raw": message, "parsed": None, "parsing_error": None, "garbled": True}
@@ -145,7 +180,11 @@ def _from_text(message: AIMessage, schema: type[T]) -> dict[str, Any]:
     if not results:
         return {"raw": message, "parsed": None, "garbled": True,
                 "parsing_error": f"the {schema.__name__} JSON contained tool-call tokens such as <|...|>"}
-    return next((r for r in results if r["parsed"] is not None), results[0])
+    valid = next((r for r in results if r["parsed"] is not None), None)
+    if valid is not None:
+        return valid
+    sizes = [len(json.dumps(o, default=str)) for o in objects if not _leaked(o)]
+    return results[sizes.index(max(sizes))]
 
 
 class ToolsUnsupported(RuntimeError):
@@ -302,7 +341,8 @@ def call_structured(
         rt.trace.record("validation_failure", project_id=project_id, role=role, purpose=purpose, attempt=attempt,
                         errors=errors, garbled=bool(result.get("garbled")))
         if attempt == 2:
-            raise AgentFailure(f"{role.title()} output for {purpose} was still invalid after one correction: " + "; ".join(errors))
+            raise AgentFailure(f"{role.title()} output for {purpose} was still invalid after one correction: " + "; ".join(errors),
+                               "unreadable_reply")
         if result.get("garbled") or result.get("parsing_error") is not None:
             # The reply did not even match the format, so the tool call itself broke (quoted values, mangled
             # keys, leaked tokens): ask for plain JSON text, without quoting the broken reply back.

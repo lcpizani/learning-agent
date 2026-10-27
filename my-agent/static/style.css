@@ -226,6 +226,8 @@ details > summary { cursor: pointer; }
 .intake > h3 + .question, .intake > h3 + .question-row { margin-top: 12px; }
 .question { display: flex; flex-direction: column; gap: 6px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .question-label { display: block; font-size: 14px; font-weight: 600; color: var(--ink); padding: 0; }
+.required { color: var(--danger); font-weight: 700; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .question input:not([type=radio]):not([type=checkbox]), .question select { width: 100%; max-width: 420px; }
 .question input.narrow { width: 96px; }
 .question-row { align-items: flex-start; gap: 16px; }
@@ -235,8 +237,8 @@ details > summary { cursor: pointer; }
 .choices input { margin-top: 3px; }
 .choices:has(.day) { flex-direction: row; flex-wrap: wrap; gap: 6px 14px; }
 .answers { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 6px 16px; margin: 0; font-size: 14px; }
-.answers dt { color: var(--ink-2); }
-.answers dd { margin: 0; overflow-wrap: anywhere; }
+.answers dt { color: var(--ink); font-weight: 650; }
+.answers dd { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
 
 /* Plan */
 .module-number {

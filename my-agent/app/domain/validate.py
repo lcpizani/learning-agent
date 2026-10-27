@@ -162,6 +162,22 @@ def repair_ids(draft: DraftPlan, cache: Cache) -> tuple[DraftPlan, dict[str, str
     return fixed, mapped
 
 
+def split_long_sessions(draft: DraftPlan, profile: Profile) -> tuple[DraftPlan, dict[str, list[int]]]:
+    """Sessions longer than the learner's become more sessions of the learner's length, with the same total time.
+    Models often write one long block (240 minutes) where the learner has 120; the fix is arithmetic, not a rewrite.
+    Returns the draft and, per module split, [old count, old minutes, new count]."""
+    limit, split = profile.session_minutes, {}
+    if not any(m.session_minutes > limit for m in draft.modules):
+        return draft, split
+    draft = draft.model_copy(deep=True)
+    for module in draft.modules:
+        if module.session_minutes > limit:
+            count = min(20, -(-module.session_count * module.session_minutes // limit))  # ceiling, within the schema's cap
+            split[module.id] = [module.session_count, module.session_minutes, count]
+            module.session_count, module.session_minutes = count, limit
+    return draft, split
+
+
 def trim_to_fit(draft: DraftPlan, profile: Profile) -> tuple[DraftPlan | None, list[str]]:
     """Sessions no longer than the learner's, then fewer sessions until the draft fits the schedule: one at a time
     from the module with the most, each module keeping at least one. Returns the trimmed draft (None if even that

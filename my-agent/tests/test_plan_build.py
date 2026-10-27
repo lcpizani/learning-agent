@@ -493,6 +493,7 @@ def test_failing_to_ask_for_more_sources_drafts_with_the_first_ones():
     with pytest.raises(AgentFailure):  # the scripted draft cites reads that were skipped, so validation stops it later
         build(data, rt_model=(rt, model, scripted))
     assert purposes(model)[purposes(model).index("plan.sources.more") + 1] == "plan.draft"
+    # The fixture has no plan.fix reply: that fails loudly at the fix instead of being skipped like an unreadable one.
     assert [e["purpose"] for e in rt.trace.since(0) if e["kind"] == "step_skipped"] == ["plan.sources.more"]
 
 
@@ -545,7 +546,7 @@ def test_a_plan_that_still_does_not_fit_after_its_fix_is_trimmed_to_fit():
     result, rt, model, _ = build(data)
     [trim] = [e for e in rt.trace.since(0) if e["kind"] == "sessions_trimmed"]
     first = DraftPlan.model_validate(BASE["replies"]["plan.draft"][0]["structured"]).modules[0].id
-    assert list(trim["modules"]) == [first] and "and removed" in result["notes"]
+    assert list(trim["modules"]) == [first] and f"I removed 14 sessions from {first}." in result["notes"]
     assert result["content"]
 
 
@@ -558,3 +559,50 @@ def test_cited_ids_missing_their_source_prefix_are_mapped_back():
     [repair] = [e for e in rt.trace.since(0) if e["kind"] == "ids_repaired"]
     assert repair["mapped"] and all(":" in full for full in repair["mapped"].values())
     assert result["content"] and "plan.fix" not in [e.get("purpose") for e in rt.trace.since(0)]
+
+
+def test_sessions_longer_than_the_learners_are_split_without_asking_the_planner():
+    def long(plan):
+        plan["modules"][0]["session_count"], plan["modules"][0]["session_minutes"] = 1, 120  # the learner has 60
+    result, rt, model, _ = build(script(**{"plan.draft": [{"structured": draft(long)}]}))
+    [split] = [e for e in rt.trace.since(0) if e["kind"] == "sessions_split"]
+    first = DraftPlan.model_validate(BASE["replies"]["plan.draft"][0]["structured"]).modules[0].id
+    assert split["modules"] == {first: [1, 120, 2]}  # the same two hours, as two sessions of 60
+    assert "plan.fix" not in purposes(model) and result["content"]
+
+
+def test_an_unreadable_fix_keeps_the_draft_and_trims_it_to_fit():
+    def crowded(plan):
+        plan["modules"][0]["session_count"] = 20
+    broken = {"content": '{"modules": [{"id": "m1", {"item_id": "x", "role": "core", "note": ""}'}
+    data = script(**{"plan.draft": [{"structured": draft(crowded)}], "plan.fix": [broken, broken]})
+    result, rt, _, _ = build(data)
+    assert [e["purpose"] for e in rt.trace.since(0) if e["kind"] == "step_skipped"] == ["plan.fix"]
+    assert [e for e in rt.trace.since(0) if e["kind"] == "sessions_trimmed"] and result["content"]
+
+
+def test_sessions_beyond_the_cap_of_twenty_are_noted():
+    def huge(plan):
+        plan["modules"][0]["session_count"], plan["modules"][0]["session_minutes"] = 15, 240  # 60 hours at 60 minutes
+    result, rt, _, _ = build(script(**{"plan.draft": [{"structured": draft(huge)}],
+                                       "plan.fix": [{"structured": draft(huge)}]}))
+    [split] = [e for e in rt.trace.since(0) if e["kind"] == "sessions_split"][:1]
+    assert list(split["modules"].values())[0] == [15, 240, 20]
+    assert "at most 20 sessions" in result["notes"]
+
+
+def test_a_fresh_build_does_not_inherit_a_failed_runs_state():
+    from app.graphs.plan_build import build_plan_graph
+    data = script(**{"plan.fix": [{"content": "not json"}, {"content": "still not json"}]})
+    rt, model, scripted = runtime(data)
+    project = new_project()
+    def bad(plan):
+        plan["modules"][0]["session_count"] = 20
+        plan["modules"][1]["resources"] = [{"item_id": "missing:item"}]  # trimming cannot fix this
+    scripted.replies["plan.draft"] = [{"structured": draft(bad)}]
+    with pytest.raises(AgentFailure):
+        build(data, rt_model=(rt, model, scripted), project=project, thread_id="build-1")
+    scripted.replies["plan.draft"] = [{"structured": draft()}]
+    scripted._cursor.pop("plan.draft")
+    result, _, _, _ = build(data, rt_model=(rt, model, scripted), project=project, thread_id="build-1", resume=True)
+    assert result["content"] and not result.get("fixed") and not result.get("fix_error")

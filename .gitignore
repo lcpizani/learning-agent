@@ -3,3 +3,4 @@
 *.zip
 *.manifest.json
 trash-*/
+.impeccable/

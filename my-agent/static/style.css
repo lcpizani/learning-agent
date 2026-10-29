@@ -150,6 +150,15 @@ main { max-width: 980px; margin: 0 auto; padding: 20px 16px 96px; }
 .button.quiet { background: var(--surface); border-color: var(--line); color: var(--ink); }
 .button.small { font-size: 12px; padding: 5px 10px; border-radius: 8px; }
 .button:disabled { opacity: 0.5; cursor: wait; }
+
+/* Confirmation dialog */
+dialog.confirm {
+  max-width: min(420px, calc(100vw - 32px)); padding: 20px; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgba(30, 30, 40, 0.18);
+}
+dialog.confirm::backdrop { background: rgba(30, 30, 40, 0.35); }
+dialog.confirm form { justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .link-button { font: inherit; font-weight: 600; border: 0; background: transparent; color: var(--accent); cursor: pointer; padding: 0; margin-bottom: 12px; }
 .link-button.small { font-size: 13px; margin: 0; }
 .title-link { font: inherit; font-weight: 650; color: var(--ink); border: 0; background: transparent; padding: 0; cursor: pointer; text-align: left; overflow-wrap: anywhere; }

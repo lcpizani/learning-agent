@@ -584,6 +584,21 @@ function archivedList(archived) {
 
 function post(path, body, label) { return act(label, () => api("POST", path, body)); }
 
+// An in-page yes/no question. The browser's confirm() is blocked in embedded browsers
+// (the editor's preview pane, for one), where it answers "Cancel" without showing anything.
+function confirmAction(message, yesLabel) {
+  return new Promise((resolve) => {
+    const dialog = h("dialog", { class: "confirm" },
+      h("p", {}, message),
+      h("form", { method: "dialog", class: "row" },
+        h("button", { class: "button quiet", value: "no" }, "Cancel"),
+        h("button", { class: "button", value: "yes" }, yesLabel)));
+    dialog.addEventListener("close", () => { dialog.remove(); resolve(dialog.returnValue === "yes"); });
+    document.body.append(dialog);
+    dialog.showModal();
+  });
+}
+
 function lifecycleButtons(entry) {
   const id = entry.id;
   const buttons = [];
@@ -591,8 +606,8 @@ function lifecycleButtons(entry) {
     if (entry.progress) buttons.push(h("button", { class: "button small ghost", onclick: async () => {
       if (await post(`/api/projects/${id}/confident`, undefined, "Saving")) await openProject(id, "chat");
     } }, "I feel confident"));
-    buttons.push(h("button", { class: "button small quiet", onclick: () => {
-      if (confirm(`Archive “${entry.title}”? Its plan, history and journal are kept, and you can restart it any time.`)) {
+    buttons.push(h("button", { class: "button small quiet", onclick: async () => {
+      if (await confirmAction(`Archive “${entry.title}”? Its plan, history and journal are kept, and you can restart it any time.`, "Archive")) {
         post(`/api/projects/${id}/archive`, undefined, "Archiving");
       }
     } }, "Archive"));
@@ -602,8 +617,8 @@ function lifecycleButtons(entry) {
     } }, "I'm back"));
   } else if (entry.state === "radar_only") {
     buttons.push(h("button", { class: "button small ghost", onclick: () => whatsNew(id) }, "What's new"));
-    buttons.push(h("button", { class: "button small quiet", onclick: () => {
-      if (confirm("Turning updates off archives this plan. Everything is kept.")) {
+    buttons.push(h("button", { class: "button small quiet", onclick: async () => {
+      if (await confirmAction("Turning updates off archives this plan. Everything is kept.", "Turn updates off")) {
         act("Turning updates off", () => api("PUT", "/api/settings", { projects: { [id]: { radar_on: false } } }));
       }
     } }, "Turn updates off"));
@@ -1532,7 +1547,7 @@ async function loadSettings() {
       h("option", { value: "monthly", selected: p.radar_cadence === "monthly" }, "month"));
     tracking.addEventListener("change", () => saveSettings({ projects: { [id]: { tracking_on: tracking.checked } } }, tracking.checked ? "Check-ins on." : "Check-ins off."));
     radar.addEventListener("change", async () => {
-      if (!radar.checked && p.state === "radar_only" && !confirm("Turning updates off archives this plan. Everything is kept.")) { radar.checked = true; return; }
+      if (!radar.checked && p.state === "radar_only" && !(await confirmAction("Turning updates off archives this plan. Everything is kept.", "Turn updates off"))) { radar.checked = true; return; }
       if (await saveSettings({ projects: { [id]: { radar_on: radar.checked } } }, radar.checked ? "Radar on." : "Radar off.")) loadSettings();
     });
     cadence.addEventListener("change", () => saveSettings({ projects: { [id]: { radar_cadence: cadence.value } } }, "Radar cadence saved."));

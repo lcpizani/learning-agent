@@ -151,12 +151,27 @@ def test_leaked_quote_markup_in_text_still_parses(tmp_path):
     assert result["declined"] is True and result["message"] == "No."
 
 
+def test_values_in_an_extra_pair_of_quotes_are_fixed_without_a_second_request(tmp_path):
+    # What DeepSeek sent: values wrapped in an extra pair of quotes. A format slip costs no correction.
+    quoted = json.dumps({key: f'"{value}"' if isinstance(value, str) else '"false"' for key, value in DECLINE.items()})
+    result, requests = run_scope(tmp_path, [scope_call(quoted)])
+    assert result == {"declined": True, "message": DECLINE["message"], "project_id": None}
+    assert len(requests) == 1
+
+
 def test_a_call_that_does_not_match_the_schema_is_corrected_as_plain_json(tmp_path):
-    # What DeepSeek sent: values wrapped in an extra pair of quotes, then mangled keys on the retry.
-    quoted = json.dumps({**DECLINE, "in_scope": '"false"'})
-    result, requests = run_scope(tmp_path, [scope_call(quoted), completion(content=json.dumps(DECLINE))])
+    # A content mistake, not a format slip: nothing in code can say what "maybe" means.
+    unsure = json.dumps({**DECLINE, "in_scope": "maybe"})
+    result, requests = run_scope(tmp_path, [scope_call(unsure), completion(content=json.dumps(DECLINE))])
     assert result["declined"] is True
     assert "tools" not in requests[1]
+    correction = requests[1]["messages"][-1]["content"]
+    assert "in_scope: Input should be a valid boolean" in correction and "errors.pydantic.dev" not in correction
+
+
+def test_tool_arguments_with_a_trailing_comma_are_read_without_a_second_request(tmp_path):
+    result, requests = run_scope(tmp_path, [scope_call(json.dumps(DECLINE)[:-1] + ",}")])
+    assert result["declined"] is True and len(requests) == 1
 
 
 def test_a_reply_that_fails_the_callers_own_checks_is_corrected_as_a_tool_call():

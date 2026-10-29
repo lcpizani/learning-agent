@@ -69,11 +69,10 @@ def checkin_due(session_date: date, now_local: datetime, checkin_hour: int) -> b
     return today > day_after or (today == day_after and now_local.hour >= checkin_hour)
 
 
-def _module_finished(module: Module, today: date) -> bool:
-    """Every session is resolved: done (even early, by the learner's checkbox), or missed or skipped once its day passed."""
-    return bool(module.sessions) and all(
-        s.status == "done" or (s.status not in PENDING_STATUSES and s.date < today) for s in module.sessions
-    )
+def _ready_for_mastery(module: Module) -> bool:
+    """Every session studied: done (by a check-in, or early by the learner's checkbox) or skipped. A missed session
+    holds the check: there is nothing to test yet, so it waits until the session is moved and done."""
+    return bool(module.sessions) and all(s.status in ("done", "skipped") for s in module.sessions)
 
 
 def completed_at(plan: Plan, module: Module) -> datetime:
@@ -110,7 +109,7 @@ def due_triggers(project: Project, learner: Learner, now: datetime) -> list[DueT
                 ):
                     due.append(DueTrigger("checkin", project.id, session_id=session.id, module_id=module.id))
         for module in content.modules:
-            if module.known or not _module_finished(module, today):
+            if module.known or not _ready_for_mastery(module):
                 continue
             finished = completed_at(plan, module)
             graded = [r for r in plan.mastery_results if r.module_id == module.id and r.graded_at >= finished]

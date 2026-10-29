@@ -39,6 +39,47 @@ def test_happy_path_from_intake_to_the_first_mastery_check(env):
     assert ("model_request", "mastery.turn", "planner") in kinds
 
 
+def test_a_missed_session_holds_the_mastery_check_until_it_is_done(env):
+    # A visit: "I missed it" on a module's last session, and the mastery check opened right after.
+    client, service, _ = env
+    project_id = accepted(client)
+    m1 = state(client)["plan"]["content"]["modules"][0]
+    last = max(m1["sessions"], key=lambda s: s["date"])["id"]
+    for _ in range(20):
+        project = state(client)
+        assert project["session"]["flow"] != "mastery", "the check opened before the module was studied"
+        if project["session"]["flow"] == "checkin":
+            asked = project["plan"]["checkins"][-1]["session_id"]
+            project = say(client, project_id, "No, I missed it" if asked == last else "Yes, done")
+            if asked == last:
+                break
+            continue
+        next_day(client)
+    else:
+        raise AssertionError("the last session's check-in never came")
+    assert next(s for s in project["plan"]["content"]["modules"][0]["sessions"] if s["id"] == last)["status"] == "missed"
+    assert project["session"]["flow"] != "mastery"
+    assert not any(e["kind"] == "mastery_started" for e in service.trace.since(0))
+    # The move is accepted: the session is pending again, so the check still waits.
+    [proposal] = project["proposals"]
+    assert client.post(f"/api/proposals/{proposal['id']}/accept").status_code == 200
+    next_day(client)
+    project = state(client)
+    assert next(s for s in project["plan"]["content"]["modules"][0]["sessions"] if s["id"] == last)["status"] == "moved"
+    assert project["session"]["flow"] != "mastery"
+    # Once the learner has done it (here, by ticking the module off), the check opens for m1.
+    assert client.post(f"/api/projects/{project_id}/modules/m1/done", json={"done": True}).status_code == 200
+    for _ in range(5):
+        project = state(client)
+        if project["session"]["flow"] == "mastery":
+            break
+        if project["session"]["flow"] == "checkin":
+            say(client, project_id, "Yes, done")
+        else:
+            next_day(client)
+    assert project["session"]["flow"] == "mastery" and project["session"]["context"]["module_id"] == "m1"
+
+
 def test_failed_check_leads_to_a_revisit_proposal(env):
     client, service, _ = env
     project_id = accepted(client)

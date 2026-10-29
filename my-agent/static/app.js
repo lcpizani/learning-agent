@@ -188,8 +188,18 @@ async function api(method, path, body, youtubeKey = remember(YOUTUBE_KEY)) {
   });
   let data = {};
   try { data = await response.json(); } catch { data = {}; }
-  if (!response.ok) throw new Error(data.error || `Request failed (${response.status}).`);
+  if (!response.ok) throw new Error(errorText(response.status, data, `Request failed (${response.status}).`));
   return data;
+}
+
+// The app sends { error: "text" }; the workshop platform, answering in its place, sends
+// { error: { message } }. A 502 or 504 means the platform gave up waiting on a long step.
+function errorText(status, data, fallback) {
+  if (status === 502 || status === 504) return "That step took too long to finish, so the connection timed out. Try again.";
+  const error = data && data.error;
+  if (typeof error === "string" && error) return error;
+  if (error && typeof error.message === "string" && error.message) return error.message;
+  return fallback;
 }
 
 async function act(label, fn) {
@@ -713,7 +723,7 @@ async function addToCalendar(projectId) {
     const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/calendar.ics`);
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
-      toast(body.error || "I couldn't make the calendar file. Try again.", { kind: "error" });
+      toast(errorText(response.status, body, "I couldn't make the calendar file. Try again."), { kind: "error" });
       return;
     }
     const name = (/filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") || "") || [])[1] || "plan-sessions.ics";

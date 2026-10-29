@@ -21,7 +21,8 @@
       <span id="mode-badge" class="badge badge-scripted" hidden title="Model replies are scripted and sources are recorded. No real model is called."><span class="long">Scripted fixture</span><span class="short">Scripted</span></span>
       <div class="demo" title="Demo controls: move the simulated clock to show check-ins and the radar">
         <span class="demo-label">Demo</span>
-        <span id="sim-date" class="badge badge-date" hidden></span>
+        <input id="sim-date" class="demo-date" type="date" aria-label="Simulated date" title="Jump the simulated clock to a date">
+        <button id="reset-date" class="button small quiet" type="button" hidden title="Go back to the real today">Reset</button>
         <button id="next-day" class="button small quiet" type="button">Next day ›</button>
       </div>
     </div>

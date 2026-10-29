@@ -292,6 +292,7 @@ def test_asking_in_chat_rebuilds_a_plan_not_accepted_yet(env):
     assert proposal["id"] != first and proposal["draft"]["modules"]
     texts = [m["text"] for m in project["session"]["messages"][-3:]]
     assert any("rebuild the plan" in t for t in texts) and "Your plan is ready" in texts[-1]
+    assert texts[-1].splitlines()[-1].startswith("Built from ")  # the build summary closes the ready message
     history = client.get(f"/api/projects/{project_id}/history").json()
     assert history["dismissed"][0]["dismissal_reason"].startswith("replaced by a rebuilt plan")
     request = [e for e in service.trace.since(0) if e["kind"] == "model_request" and e["purpose"] == "plan.draft"][-1]

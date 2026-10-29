@@ -557,7 +557,7 @@
   "ending": [
    {
     "structured": {
-     "reply": "Your plan's last session has passed. How do you feel: confident with reinforcement learning now? If not yet, I can extend this plan by a couple of weeks or we can derive a new, more focused plan."
+     "reply": "Your plan's last session has passed. How do you feel: confident with reinforcement learning now? If not yet, I can extend this plan by a couple of weeks or we can build a more focused plan instead."
     }
    }
   ],

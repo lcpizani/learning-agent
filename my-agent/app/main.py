@@ -11,6 +11,7 @@ import re
 import sys
 import threading
 import traceback
+import datetime
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -81,6 +82,10 @@ class DeriveBody(BaseModel):
 class ReadBody(BaseModel):
     project_id: str
     ids: list[str] | None = None
+
+
+class ClockBody(BaseModel):
+    date: datetime.date | None = None  # None goes back to the real today
 
 
 def build_service(settings: Settings) -> LearningService:
@@ -302,6 +307,10 @@ def create_app(settings: Settings, service: LearningService | None = None) -> Fa
     @app.post("/api/clock/next-day")
     def next_day() -> dict:
         return svc().next_day()
+
+    @app.post("/api/clock/set")
+    def set_date(body: ClockBody) -> dict:
+        return svc().set_date(body.date)
 
     @app.get("/api/trace")
     def trace(since: int = 0, project_id: str | None = None) -> dict:

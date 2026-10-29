@@ -90,7 +90,7 @@ def restart(project: Project, now: datetime) -> None:
 def set_toggles(project: Project, *, tracking_on: bool | None = None, radar_on: bool | None = None) -> None:
     if project.state == "radar_only":
         if tracking_on:
-            raise LifecycleError("This project is radar only; restart tracking by deriving or extending a plan.")
+            raise LifecycleError("This project is radar only; restart tracking by extending the plan or building a more focused one.")
         if radar_on is False:
             archive(project)  # Turning updates off ends a radar-only project.
         return

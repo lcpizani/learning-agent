@@ -46,6 +46,18 @@ const TOOL_STEPS = {
   search_videos: "Searching lectures and videos", read_video: "Checking a video's details",
   read_plan_history: "Checking your plan history", read_skill: "Reading instructions",
 };
+// A plan build's route as the learner sees it. Each stage is a step of the plan-build graph (app/graphs/plan_build.py),
+// read from the purpose of its model requests. No stage names the reviewer: the trace is the only place it appears.
+const BUILD_STAGES = ["Searching", "Reading", "Drafting", "Checking", "Improving", "Ready"];
+const BUILD_STAGE_OF = {
+  "plan.sources": 1, "plan.sources.more": 2, "plan.draft": 3, "plan.fix": 3,
+  "plan.review.read": 4, "plan.review": 4, "plan.revise": 5,
+};
+// The graph step a Retry resumes at (plan_build_resumed), as a stage.
+const RESUMED_STAGE = { sources: 1, more_sources: 2, draft: 3, fix: 3, review: 4, planner_revise: 5 };
+const IMPROVING = 5;
+const READY = 6;
+const BUILD_STATE_TEXT = { done: ", done", current: ", in progress", stopped: ", stopped" };
 
 const app = {
   state: null,
@@ -55,7 +67,9 @@ const app = {
   inProject: false,
   busy: false,
   pending: null, // a chat message on its way
+  build: null, // the plan build the current step is running, followed in the trace
   declined: null,
+  archivedOpen: false, // the Archived list on the home page, closed on every fresh load
   trace: [],
   traceSeq: 0,
   traceFilter: "all",
@@ -175,6 +189,123 @@ function stepFor(event) {
   return null;
 }
 
+// Plan build stages
+
+// Follows a plan build through one step's trace events. A build starts at its first model request, or where a
+// Retry resumes it; the stage only moves forward, so a second check after Improving stays on Improving.
+// Returns whether the event belongs to the build.
+function followBuild(event) {
+  let stage;
+  if (event.kind === "model_request") stage = BUILD_STAGE_OF[event.purpose];
+  else if (event.kind === "plan_build_resumed") {
+    const resumed = (event.step || []).map((step) => RESUMED_STAGE[step]).filter(Boolean);
+    if (resumed.length) stage = Math.min(...resumed);
+  } else if (event.kind === "proposal_created" && app.build) stage = READY;
+  let b = app.build;
+  if (!b) {
+    if (!stage) return false;
+    b = app.build = { projectId: event.project_id, stage, revised: false, resumed: event.kind === "plan_build_resumed",
+      stopped: false, line: "" };
+  }
+  if (event.project_id !== b.projectId) return false;
+  if (event.kind === "run_failed") b.failed = true;
+  if (stage > b.stage) b.stage = stage;
+  if (stage === IMPROVING) b.revised = true;
+  const line = buildLine(event, b);
+  if (line) b.line = line;
+  return true;
+}
+
+// The live line: the build's latest step in words, with the query or title it acted on.
+function buildLine(event, b) {
+  if (event.kind === "tool_call") {
+    const step = TOOL_STEPS[event.tool];
+    if (!step) return null;
+    const args = event.args && typeof event.args === "object" ? event.args : {};
+    const detail = [args.query, args.title].find((v) => typeof v === "string" && v.trim());
+    if (!detail) return step;
+    const text = detail.trim();
+    return `${step}: “${text.length > 70 ? text.slice(0, 69) + "…" : text}”`;
+  }
+  if (event.kind === "model_request") {
+    if (b.revised && BUILD_STAGE_OF[event.purpose] === 4) return "Checking the changes";
+    return PROGRESS_STEPS[event.purpose] || null;
+  }
+  if (event.kind === "plan_build_resumed") return "Picking up where the last try stopped";
+  if (event.kind === "proposal_created") return "Your plan is ready";
+  return null;
+}
+
+function buildLabel(b) { return `Building your plan · ${BUILD_STAGES[b.stage - 1]} (${b.stage} of ${READY})`; }
+
+// When the step is done: a build stopped only on proof, a failed request or a run_failed event. Otherwise the card
+// gives way to the chat, even if a lost trace read never showed Ready.
+function endBuild(requestFailed) {
+  const b = app.build;
+  if (!b) return;
+  if (b.stage === READY || !(requestFailed || b.failed)) { app.build = null; return; }
+  b.stopped = true;
+  b.line = `Stopped while ${BUILD_STAGES[b.stage - 1].toLowerCase()}`;
+}
+
+function stageState(b, n) {
+  if (n < b.stage) {
+    if (n === IMPROVING && !b.revised) return b.resumed ? "optional" : "skipped"; // a resumed build may have improved before
+    return "done";
+  }
+  if (n === b.stage) return b.stopped ? "stopped" : n === READY ? "done" : "current";
+  return n === IMPROVING ? "optional" : "upcoming";
+}
+
+// The stage card, a planner message at the end of the chat. Only the stage name is announced: the stage list and
+// the live line change quietly.
+function buildCard(b) {
+  const card = h("div", { class: "msg planner build-card", id: "build-card", role: "status", "data-project": b.projectId },
+    h("span", { class: "who" }, "Planner"),
+    h("strong", { class: "build-title" }, "Building your plan"),
+    h("ol", { class: "build-stages", "aria-live": "off" }, BUILD_STAGES.map((name, i) => h("li", {},
+      h("span", { class: "build-mark", "aria-hidden": "true" }),
+      h("span", { class: "build-name" }, name, h("span", { class: "visually-hidden" })),
+      i + 1 === IMPROVING ? h("span", { class: "build-note" }) : null))),
+    h("p", { class: "build-line", "aria-live": "off" }),
+    h("span", { class: "visually-hidden build-announce" }));
+  paintBuild(card, b);
+  return card;
+}
+
+function paintBuild(card, b) {
+  card.classList.toggle("stopped", b.stopped);
+  card.querySelectorAll(".build-stages > li").forEach((li, i) => {
+    const n = i + 1;
+    const state = stageState(b, n);
+    li.className = state;
+    if (n === b.stage) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+    li.querySelector(".visually-hidden").textContent = BUILD_STATE_TEXT[state] || "";
+    const note = li.querySelector(".build-note");
+    if (note) note.textContent = state === "optional" ? "if needed" : state === "skipped" ? "not needed" : "";
+  });
+  card.querySelector(".build-line").textContent = b.line ? b.line + (b.stopped || b.stage === READY ? "." : "…") : "";
+  const announce = card.querySelector(".build-announce");
+  const name = BUILD_STAGES[b.stage - 1];
+  if (announce.textContent !== name) announce.textContent = name;
+}
+
+// Updates the card in place, or adds it to the chat when the build has just started.
+function showBuild() {
+  const b = app.build;
+  if (!b) return;
+  const card = document.getElementById("build-card");
+  if (card && card.dataset.project === b.projectId) { paintBuild(card, b); return; }
+  const log = document.getElementById("chat-log");
+  const p = project();
+  if (card || !log || app.view !== "chat" || !p || p.id !== b.projectId) return;
+  log.querySelectorAll(".typing").forEach((el) => el.remove());
+  const added = buildCard(b);
+  log.append(added);
+  log.scrollTop = log.scrollHeight;
+  added.scrollIntoView({ block: "center" }); // after Build my plan, the learner is at the bottom of the form
+}
+
 // The visitor's own YouTube key stays in this browser and goes with each request; the server never saves it.
 const YOUTUBE_KEY = "youtubeKey";
 
@@ -212,23 +343,40 @@ async function act(label, fn) {
   document.body.setAttribute("aria-busy", "true");
   document.querySelectorAll("main button, .top button").forEach((b) => { b.disabled = true; });
   setBusy(label + "…");
+  app.build = null;
   let seq = app.state ? app.state.trace_seq : 0;
   let steps = 0;
-  const poll = setInterval(async () => {
+  let reading = null; // one trace read at a time, so no event is counted twice
+  const readTrace = () => reading || (reading = (async () => {
     try {
       const data = await api("GET", `/api/trace?since=${seq}`);
       seq = data.last_seq;
       for (const event of data.events) {
+        if (followBuild(event)) continue;
         const step = stepFor(event);
         if (step) { steps += 1; setBusy(`${step}… (step ${steps})`); }
       }
+      if (app.build) { setBusy(buildLabel(app.build)); showBuild(); }
     } catch { /* progress is best effort */ }
-  }, 700);
+  })().finally(() => { reading = null; }));
+  const poll = setInterval(readTrace, 700);
+  // Once the request is done, the build's last events (Ready, or where it stopped) are read before the chat is drawn.
+  let settled = false;
+  const settle = async (requestFailed) => {
+    if (settled) return;
+    settled = true;
+    clearInterval(poll);
+    if (reading) await reading;
+    await readTrace();
+    endBuild(requestFailed);
+  };
   try {
     const result = await fn();
+    await settle(false);
     await refresh();
     return result;
   } catch (error) {
+    await settle(true);
     toast(error.message, { kind: "error" });
     await refresh().catch(() => {});
     return undefined;
@@ -265,6 +413,7 @@ function select(view, sub) {
   if (target === "home") app.inProject = false;
   remember("inProject", app.inProject ? "yes" : "no");
   if (target === "activity" && sub && ACTIVITY_TABS[sub]) app.activityTab = sub;
+  if (target !== "chat" && app.build && app.build.stopped) app.build = null; // a stopped card stays only in the chat
   app.view = target;
   const hash = "#" + target + (target === "activity" ? "/" + app.activityTab : "");
   remember("view", hash.slice(1));
@@ -294,9 +443,11 @@ function renderHeader() {
   if (p) { chip.textContent = p.state.replace("_", " "); chip.className = "chip " + p.state; }
   document.getElementById("mode-badge").hidden = !s.scripted;
   const sim = document.getElementById("sim-date");
-  sim.hidden = !s.simulated_date;
-  sim.textContent = s.simulated_date ? fmtDate(s.simulated_date) : "";
-  sim.title = s.simulated_date ? "Simulated date, moved forward with Next day" : "";
+  if (document.activeElement !== sim) sim.value = s.today;
+  sim.min = s.real_today;
+  sim.max = s.real_today && addDays(s.real_today, 366);
+  sim.classList.toggle("simulated", !!s.simulated_date);
+  document.getElementById("reset-date").hidden = !s.simulated_date;
   const tabs = document.getElementById("project-tabs");
   tabs.hidden = !(p && app.view !== "home");
   tabs.querySelector("[data-view=trace]").hidden = !devTrace();
@@ -409,9 +560,24 @@ function renderHome(el) {
       input,
       decline,
       h("div", { class: "row" }, h("button", { class: "button", onclick: start }, "Start"))),
-    archived.length ? h("h2", { class: "section-title" }, "Archived") : null,
-    archived.length ? h("div", { class: "plans" }, archived.map(planCard)) : null,
+    archived.length ? archivedList(archived) : null,
   ].filter(Boolean));
+}
+
+function archivedList(archived) {
+  const box = h("details", { class: "archived", open: app.archivedOpen },
+    h("summary", {}, h("h2", {}, `Archived (${archived.length})`)),
+    h("ul", { class: "archived-list" }, archived.map((entry) => {
+      const progress = entry.progress;
+      return h("li", { class: "row spread nowrap" },
+        h("div", { class: "row archived-name" },
+          h("button", { class: "title-link", onclick: () => openProject(entry.id) }, entry.title),
+          progress ? h("span", { class: "small muted" },
+            `${progress.sessions_done}/${progress.sessions} sessions · ${progress.modules_done}/${progress.modules} modules`) : null),
+        lifecycleButtons(entry));
+    })));
+  box.addEventListener("toggle", () => { app.archivedOpen = box.open; });
+  return box;
 }
 
 // Lifecycle
@@ -472,7 +638,7 @@ async function extendPlan(id) {
 
 function deriveForm(p) {
   const box = h("textarea", { rows: 2, placeholder: "What should the new, more focused plan be about?", "aria-label": "Focus of the new plan" });
-  return h("details", { class: "inline-details" }, h("summary", {}, "Derive a more focused plan"),
+  return h("details", { class: "inline-details" }, h("summary", {}, "Build a more focused plan instead"),
     h("div", { class: "stack panel" }, box,
       h("button", { class: "button small", onclick: async () => {
         if (!box.value.trim()) return box.focus();
@@ -502,10 +668,14 @@ function renderChat(el) {
       m.role === "planner" ? h("span", { class: "who" }, "Planner", label ? ` · ${label}` : "") : null,
       linkify(m.text)));
   }
+  const building = app.build && app.build.projectId === p.id;
   if (app.pending) {
-    log.append(h("div", { class: "msg learner" }, app.pending),
-      h("div", { class: "msg planner typing", role: "status", "aria-label": "The planner is replying" }, h("span"), h("span"), h("span")));
+    log.append(h("div", { class: "msg learner" }, app.pending));
+    if (!building) {
+      log.append(h("div", { class: "msg planner typing", role: "status", "aria-label": "The planner is replying" }, h("span"), h("span"), h("span")));
+    }
   }
+  if (building) log.append(buildCard(app.build));
   if (!messages.length && !app.pending) log.append(h("p", { class: "muted" }, "No messages yet. Say hello, or ask about your plan."));
   const box = h("textarea", { placeholder: "Write to your planner…", rows: 2, "aria-label": "Message" });
   const send = async () => {
@@ -520,7 +690,7 @@ function renderChat(el) {
   box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } });
   const flow = session ? FLOW_LABEL[session.flow] || session.flow : "Chat";
   const canEnd = session && session.flow === "chat" && session.messages.some((m) => m.role === "learner" && m.at >= session.started_at);
-  el.replaceChildren(h("div", { class: "card" },
+  el.replaceChildren(...[h("div", { class: "card" },
     h("div", { class: "row spread" }, h("h2", {}, "Chat"),
       h("div", { class: "row" }, h("span", { class: "chip" }, flow),
         canEnd ? h("button", { class: "button small quiet", title: "Save what we covered to your journal", onclick: () =>
@@ -530,7 +700,7 @@ function renderChat(el) {
       h("button", { class: "button small", onclick: () => act("Trying again", () => api("POST", "/api/chat/retry", { project_id: p.id })) }, "Retry")) : null,
     chatChoices(p),
     p.intake ? null : h("div", { class: "composer" }, box, h("button", { class: "button", onclick: send }, "Send"))),
-    p.intake ? intakeForm(p) : null);
+    p.intake ? intakeForm(p) : null].filter(Boolean)); // replaceChildren would show a null as the text "null"
   log.scrollTop = log.scrollHeight;
 }
 
@@ -1629,14 +1799,26 @@ document.addEventListener("keydown", (e) => {
 // Start
 
 document.querySelectorAll("#project-tabs button").forEach((b) => b.addEventListener("click", () => select(b.dataset.view)));
-document.getElementById("next-day").addEventListener("click", async () => {
-  const result = await act("Moving one day forward", () => api("POST", "/api/clock/next-day"));
+async function moveClock(label, fn) {
+  const result = await act(label, fn);
   if (!result) return;
   const news = [...new Set(result.ran)].map((k) => NEXT_DAY_NEWS[k]).filter(Boolean);
   toast(`It's now ${fmtDate(result.today, true)}. ${news.length ? news.join(" ") : "Nothing was due."}`);
   if (app.inProject && result.ran.includes("checkin") && project() && project().session && project().session.flow === "checkin") select("checkins");
   else if (app.inProject && app.view !== "chat" && result.ran.some((k) => ["mastery", "plan_end"].includes(k))) select("chat");
-});
+}
+document.getElementById("next-day").addEventListener("click", () => moveClock("Moving one day forward", () => api("POST", "/api/clock/next-day")));
+document.getElementById("reset-date").addEventListener("click", () => moveClock("Going back to today", () => api("POST", "/api/clock/set", { date: null })));
+// Applied on Enter or leaving the field: Chrome fires change on every typed segment, such as year 0002.
+const simDate = document.getElementById("sim-date");
+function applySimDate() {
+  const value = simDate.value;
+  if (!value || value === app.state.today) return;
+  if (value < simDate.min || value > simDate.max) { simDate.value = app.state.today; toast("Pick a date between today and a year from now."); return; }
+  moveClock("Moving the clock", () => api("POST", "/api/clock/set", { date: value })).then(() => { simDate.value = app.state.today; });
+}
+simDate.addEventListener("blur", applySimDate);
+simDate.addEventListener("keydown", (e) => { if (e.key === "Enter") simDate.blur(); });
 document.addEventListener("click", (e) => {
   document.querySelectorAll("details.menu[open], details.session[open]").forEach((d) => { if (!d.contains(e.target)) d.open = false; });
 });

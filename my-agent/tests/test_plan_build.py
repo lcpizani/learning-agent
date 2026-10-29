@@ -2,18 +2,20 @@
 
 import copy
 import json
+import re
 from datetime import UTC, datetime
 
 import pytest
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.config import load_settings
+from app.config import APP_ROOT, load_settings
 from app.graphs.common import AgentFailure
 from app.graphs.plan_build import (
-    MAX_FIRST_BATCH, MAX_SOURCE_CALLS, READ_DETAIL_LIMIT, SOURCES_INTRO, SUMMARY_LIMIT, merge_revision, run_plan_build,
-    source_entry,
+    MAX_FIRST_BATCH, MAX_SOURCE_CALLS, READ_DETAIL_LIMIT, RESUMABLE, SOURCES_INTRO, SUMMARY_LIMIT, merge_revision,
+    run_plan_build, source_entry,
 )
 from app.schemas import DraftPlan, PlanContent, PlannerRevision, Profile, Project, SourceItem
+from app.service import build_summary
 from app.tools.http import RecordedTransport, source_client
 from app.tools.registry import VIDEO_TOOLS, ToolBox
 from tests.graph_helpers import runtime
@@ -487,6 +489,22 @@ def test_a_failed_review_keeps_the_validated_draft():
     assert [e["purpose"] for e in rt.trace.since(0) if e["kind"] == "step_skipped"] == ["plan.review"]
 
 
+def test_ready_summary_counts_sources_and_review_rounds():
+    once, _, _, _ = build("rl-happy-path")
+    sources = len(once["source_ids"])
+    assert sources > 1 and build_summary(once) == f"Built from {sources} sources · checked in 1 round"
+    twice, _, _, _ = build(script(**{"plan.review": [review("revise", FRINGE_ISSUE), review("pass")],
+                                     "plan.revise": [revision([{"issue_id": "i1", "action": "fixed", "reason": "Removed it."}])]}))
+    assert build_summary(twice) == f"Built from {len(twice['source_ids'])} sources · checked in 2 rounds"
+    fixed, _, _, _ = build(script(**{"plan.draft": [{"structured": draft(cites("openlibrary:/works/OL999999W"))}],
+                                     "plan.fix": [{"structured": draft()}]}))
+    assert build_summary(fixed) == f"Built from {len(fixed['source_ids'])} sources · checked in 1 round"  # no fix count
+    unreviewed, _, _, _ = build(script(**{"plan.review": []}))
+    assert build_summary(unreviewed) == f"Built from {len(unreviewed['source_ids'])} sources"  # a skipped review is no round
+    assert build_summary({"source_ids": ["a"], "review_log": []}) == "Built from 1 source"
+    assert build_summary({"review_log": [{}]}) == "Checked in 1 round" and build_summary({}) == ""
+
+
 def test_failing_to_ask_for_more_sources_drafts_with_the_first_ones():
     data = script(**{"plan.sources.more": []})
     rt, model, scripted = runtime(data)
@@ -606,3 +624,34 @@ def test_a_fresh_build_does_not_inherit_a_failed_runs_state():
     scripted._cursor.pop("plan.draft")
     result, _, _, _ = build(data, rt_model=(rt, model, scripted), project=project, thread_id="build-1", resume=True)
     assert result["content"] and not result.get("fixed") and not result.get("fix_error")
+
+
+APP_JS = (APP_ROOT / "static" / "app.js").read_text()
+NOT_MODEL_STEPS = {"plan.validate"}  # labels validation events in the trace; no model request has it
+
+
+def js_map(name):
+    """A constant object of numbers in the dashboard script, such as BUILD_STAGE_OF."""
+    body = re.search(rf"const {name} = {{(.*?)}};", APP_JS, re.S).group(1)
+    return {key: int(value) for key, value in re.findall(r'"?([\w.]+)"?: (\d+)', body)}
+
+
+def test_the_dashboard_stage_map_covers_every_build_step():
+    stage_of, resumed = js_map("BUILD_STAGE_OF"), js_map("RESUMED_STAGE")
+    graph = (APP_ROOT / "app" / "graphs" / "plan_build.py").read_text()
+    assert set(stage_of) == set(re.findall(r'purpose="(plan\.[\w.]+)"', graph)) - NOT_MODEL_STEPS
+    assert set(resumed) == RESUMABLE
+    asked = set()
+    for data in ("rl-happy-path", script(**{"plan.review": [review("revise", FRINGE_ISSUE), review("pass")],
+                                            "plan.revise": [revision([{"issue_id": "i1", "action": "fixed", "reason": "Removed it."}])],
+                                            "plan.draft": [{"structured": draft(cites("openlibrary:/works/OL999999W"))}],
+                                            "plan.fix": [{"structured": draft()}]})):
+        _, rt, _, _ = build(data)
+        asked |= {e["purpose"] for e in rt.trace.since(0) if e["kind"] == "model_request"}
+    assert asked == set(stage_of)  # every step the stages name really runs, and nothing runs unnamed
+    # the stages follow the graph's order, and the card never names the reviewer
+    assert [stage_of[p] for p in ("plan.sources", "plan.sources.more", "plan.draft", "plan.review", "plan.revise")] == [1, 2, 3, 4, 5]
+    names = re.search(r"const BUILD_STAGES = \[(.*?)\];", APP_JS).group(1)
+    progress = re.search(r"const PROGRESS_STEPS = {(.*?)};", APP_JS, re.S).group(1)
+    labels = names + "".join(re.findall(r'"plan\.[\w.]+": ("[^"]*")', progress)) + "Checking the changes"
+    assert "review" not in labels.lower()

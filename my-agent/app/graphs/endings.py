@@ -14,7 +14,7 @@ def ending_turn(rt: Runtime, *, project_id: str, plan: Plan, summary: str) -> En
         rt, project_id=project_id, role="planner", purpose="ending", skills=["planner-core"],
         context=f"Today is {rt.today().isoformat()}. The plan's last session has passed.\n{summary}",
         messages=[HumanMessage(content=(
-            "Ask the learner whether they feel confident. If not, offer to extend this plan or derive a new, "
+            "Ask the learner whether they feel confident. If not, offer to extend this plan or build a new, "
             "more focused plan. Never end or extend the plan yourself."))],
         schema=EndingTurn,
     )

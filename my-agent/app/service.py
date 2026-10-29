@@ -386,7 +386,8 @@ class LearningService:
             lines.append("Note: " + ", ".join(result["failed_sources"]) + " was unavailable, so I built it from the other sources.")
         if result.get("notes"):
             lines.append(result["notes"])
-        self.say(project, "planner", " ".join(lines))
+        summary = build_summary(result)
+        self.say(project, "planner", " ".join(lines) + (f"\n{summary}" if summary else ""))
         self.trace.record("proposal_created", project_id=project.id, proposal_id=proposal.id, trigger="intake")
 
     # Chat
@@ -614,6 +615,30 @@ class LearningService:
             learner.clock_offset_days += 1
             self.save_learner(learner)
             ran = self.run_due()
+            return {"offset_days": learner.clock_offset_days, "today": self.today().isoformat(),
+                    "ran": [t.kind for t in ran]}
+
+    def set_date(self, target: date | None) -> dict[str, Any]:
+        """The demo's date picker: jump the simulated clock to a date, or back to the real today with None.
+
+        Forward jumps walk one day at a time so each day's triggers run as with Next day;
+        going back only moves the clock and runs nothing.
+        """
+        with self.locked():
+            learner = self.load_learner()
+            real_today = local_today(self.clock(learner).real_now(), learner.settings.timezone)
+            offset = (target - real_today).days if target else 0
+            if not 0 <= offset <= 366:
+                raise ServiceError("Pick a date between today and a year from now.", 422)
+            ran: list[DueTrigger] = []
+            if offset <= learner.clock_offset_days:
+                learner.clock_offset_days = offset
+                self.save_learner(learner)
+            while learner.clock_offset_days < offset:
+                learner.clock_offset_days += 1
+                self.save_learner(learner)
+                ran += self.run_due()
+                learner = self.load_learner()  # run_due saves the learner too; keep its changes
             return {"offset_days": learner.clock_offset_days, "today": self.today().isoformat(),
                     "ran": [t.kind for t in ran]}
 
@@ -1023,10 +1048,10 @@ class LearningService:
         with self.locked():
             project = self.begin(project_id)
             if project.state not in ("active", "radar_only"):
-                raise ServiceError("Restart the project before deriving a new plan.", 409)
+                raise ServiceError("Restart the project before building a more focused plan.", 409)
             parent = self.plan_of(project)
             if not parent.versions:
-                raise ServiceError("Accept a plan before deriving a new one.", 409)
+                raise ServiceError("Accept a plan before building a more focused one.", 409)
             try:
                 decision = intake_graph.check_scope(self.runtime(), project_id=project.id, message=message)
             except (AgentFailure, BudgetExhausted) as error:
@@ -1430,6 +1455,7 @@ class LearningService:
                 "today": today.isoformat(),
                 "simulated_date": today.isoformat() if learner.clock_offset_days else None,
                 "offset_days": learner.clock_offset_days,
+                "real_today": local_today(clock.real_now(), learner.settings.timezone).isoformat(),
                 "budget": {"used": self.budget.used, "limit": self.budget.limit},
                 "learner": {
                     "settings": learner.settings.model_dump(mode="json"),
@@ -1535,6 +1561,23 @@ def _title(message: str) -> str:
             text = text[len(prefix):]
             break
     return (text[:1].upper() + text[1:])[:80] or "New project"
+
+
+def build_summary(result: dict[str, Any]) -> str:
+    """The ready message's last line: the sources the build considered and the review rounds it went through.
+
+    The learner hears one voice, so the line says "checked", never naming the reviewer (the trace does). Validation
+    fixes are left out: they are slips the code caught before the learner saw anything. A review that failed and
+    was skipped is not a round, so a plan nobody checked never claims one."""
+    sources = len(result.get("source_ids") or [])
+    rounds = len(result.get("review_log") or [])
+    parts = []
+    if sources:
+        parts.append(f"built from {sources} source{'' if sources == 1 else 's'}")
+    if rounds:
+        parts.append(f"checked in {rounds} round{'' if rounds == 1 else 's'}")
+    text = " · ".join(parts)
+    return text[:1].upper() + text[1:]
 
 
 def _learner_keep(plan: Plan) -> list[dict]:

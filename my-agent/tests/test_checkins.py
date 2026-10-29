@@ -56,6 +56,18 @@ def test_next_day_posts_a_checkin(env):
     assert any(e["kind"] == "trigger" and e["session_id"] == "m1-s1" for e in service.trace.since(0))
 
 
+def test_set_date_jumps_and_resets_the_clock(env):
+    client, _, _ = env
+    accepted(client)
+    jump = client.post("/api/clock/set", json={"date": "2026-10-27"}).json()
+    assert jump == {"offset_days": 3, "today": "2026-10-27", "ran": ["checkin"]}  # each day's triggers ran, as with Next day
+    back = client.post("/api/clock/set", json={"date": None}).json()
+    assert back == {"offset_days": 0, "today": "2026-10-24", "ran": []}
+    assert client.get("/api/state").json()["simulated_date"] is None
+    assert client.post("/api/clock/set", json={"date": "2028-01-01"}).status_code == 422
+    assert client.post("/api/clock/set", json={"date": "0002-10-24"}).status_code == 422  # a half-typed year
+
+
 def test_done_marks_the_session(env):
     client, _, _ = env
     project_id = first_checkin(client)

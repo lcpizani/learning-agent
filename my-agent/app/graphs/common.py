@@ -22,6 +22,7 @@ from pydantic import BaseModel, ValidationError
 from app.broker import BrokerError
 from app.domain.budget import Budget, BudgetExhausted
 from app.fixture_model import ScriptError, purpose as script_purpose
+from app.graphs import response_format
 from app.tools.registry import ToolBox
 from app.tools.skills import read_skill
 from app.trace import Trace
@@ -238,8 +239,9 @@ def _structured(model: BaseChatModel, schema: type[T]) -> Runnable:
         if calls:
             candidate = calls[0]["args"]
         elif broken:
-            return {"raw": message, "parsed": None, "garbled": True,
-                    "parsing_error": f"the {schema.__name__} arguments were not valid JSON ({broken[0].get('error') or 'unreadable'})"}
+            return _from_broken_args(message, schema, broken[0].get("args")) or {
+                "raw": message, "parsed": None, "garbled": True,
+                "parsing_error": f"the {schema.__name__} arguments were not valid JSON ({broken[0].get('error') or 'unreadable'})"}
         else:
             return _from_text(message, schema)
         # The model's own tokens in the arguments mean its tool call broke, not that it got a field wrong.
@@ -251,11 +253,46 @@ def _structured(model: BaseChatModel, schema: type[T]) -> Runnable:
     return RunnableLambda(call) | RunnableLambda(parse)
 
 
+def _from_broken_args(message: AIMessage, schema: type[T], raw: Any) -> dict[str, Any] | None:
+    """Tool arguments that were not strict JSON (a trailing comma, a fence or a note around them), when the
+    one object they hold still validates. Only the outermost object counts: in broken JSON an inner one,
+    such as an empty {}, could pass for an answer that says nothing. None when they cannot be read."""
+    if not isinstance(raw, str):
+        return None
+    text = response_format.without_trailing_commas(THINKING.sub("", raw))
+    start = text.find("{")
+    if start == -1:
+        return None
+    try:
+        value, _ = json.JSONDecoder().raw_decode(text, start)
+    except ValueError:
+        return None
+    if not isinstance(value, dict) or _leaked(value):
+        return None
+    result = _validated(message, schema, value)
+    if result["parsed"] is None:
+        return None
+    result["repairs"] = ["the arguments were not strict JSON; read the object they hold", *result.get("repairs", [])]
+    return result
+
+
 def _validated(message: AIMessage, schema: type[T], candidate: Any) -> dict[str, Any]:
+    """The candidate as the schema. Format slips are undone in code first (response_format), so only a content
+    mistake costs a corrective request; the fixes come back as "repairs" for the trace."""
     try:
         return {"raw": message, "parsed": schema.model_validate(candidate), "parsing_error": None}
     except ValidationError as error:
-        return {"raw": message, "parsed": None, "parsing_error": error}
+        problem = error
+    try:
+        fixed, repairs = response_format.repair(schema, candidate)
+    except Exception:  # the checker must never cost the reply; the plain error still goes to the model
+        fixed, repairs = candidate, []
+    if repairs:
+        try:
+            return {"raw": message, "parsed": schema.model_validate(fixed), "parsing_error": None, "repairs": repairs}
+        except ValidationError as error:
+            problem = error  # what is left once the slips are undone: the content mistakes
+    return {"raw": message, "parsed": None, "parsing_error": "; ".join(response_format.describe(problem))}
 
 
 def _as_text_json(model: BaseChatModel, schema: type[T]) -> Runnable:
@@ -297,6 +334,9 @@ def call_structured(
 ) -> T:
     """One structured output. On invalid output the model gets exactly one corrective request quoting the errors.
 
+    Format slips (extra quotes, an allowed word in the wrong case, a list sent as a JSON string) never reach that
+    point: _validated undoes them in code, with no request, and the trace lists each fix under "repairs".
+
     The first request asks for a tool call. If the reply did not match the schema at all (prose instead of a call,
     arguments that are not JSON or do not fit the schema, the model's own tokens in them), the correction asks for
     plain JSON text instead, since asking the same way again tends to fail the same way. A reply that matches the
@@ -335,6 +375,7 @@ def call_structured(
             output=parsed.model_dump(mode="json") if parsed is not None else None,
             content=_text_of(getattr(raw, "content", ""))[:MESSAGE_PREVIEW] if parsed is None else None,
             errors=errors, scripted=rt.scripted, **reply_details(raw),
+            **({"repairs": result["repairs"][:20]} if result.get("repairs") else {}),
         )
         if not errors:
             return parsed

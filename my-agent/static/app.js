@@ -1436,7 +1436,7 @@ function traceKind(e) {
 function traceLine(e) {
   switch (e.kind) {
     case "model_request": return `${e.role} request · ${e.purpose} · skills: ${e.skills.join(", ")} · tools offered: ${e.tools_offered.join(", ")}`;
-    case "model_response": return `${e.role} response · ${e.purpose}` + (e.tool_calls && e.tool_calls.length ? ` · calls ${e.tool_calls.map((c) => c.name).join(", ")}` : "") + (e.errors && e.errors.length ? " · invalid" : "");
+    case "model_response": return `${e.role} response · ${e.purpose}` + (e.tool_calls && e.tool_calls.length ? ` · calls ${e.tool_calls.map((c) => c.name).join(", ")}` : "") + (e.errors && e.errors.length ? " · invalid" : "") + (e.repairs ? " · format fixed in code" : "");
     case "tool_call": return `${e.tool}(${JSON.stringify(e.args)})` + (e.error ? " · error" : "");
     case "review_round": return `review round ${e.round}: ${e.verdict}, ${plural(e.issues.length, "issue")}`;
     case "planner_responses": return `planner responses to round ${e.round}` + (e.final ? " (final call)" : "");
@@ -1519,6 +1519,7 @@ function callStatus(call) {
   if (!call.res) return ["pending", "waiting…"];
   if (call.res.kind === "model_error") return ["failed", "failed"];
   if (call.res.errors && call.res.errors.length) return ["failed", "invalid"];
+  if (call.res.repairs) return ["", "ok · fixed"];
   return ["", "ok"];
 }
 
@@ -1547,6 +1548,8 @@ function renderCall(call) {
       res.content ? messageBlock({ type: "ai", content: res.content, tool_calls: res.tool_calls }) : null,
       !res.content && res.tool_calls && res.tool_calls.length ? messageBlock({ type: "ai", content: "", tool_calls: res.tool_calls }) : null,
       res.errors && res.errors.length ? h("pre", { class: "status error" }, res.errors.join("\n")) : null,
+      res.repairs ? h("p", { class: "muted small" }, "Format fixed in code, with no extra request:") : null,
+      res.repairs ? h("pre", {}, res.repairs.join("\n")) : null,
       res.finish_reason ? h("p", { class: "muted small" }, `finish: ${res.finish_reason}`) : null,
     ];
   const details = h("details", { class: "call " + state, open: watch.expanded.has(call.id) },
